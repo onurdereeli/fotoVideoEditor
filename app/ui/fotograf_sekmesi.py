@@ -74,6 +74,9 @@ class FotografSekmesi(SekmeDuzeni):
         self.cizim_boyut_var = tk.StringVar(value="6")
         self.cizim_baslangici = None
         self.cizim_noktalari = []
+        self.selection = None
+        self.secim_dikdortgeni = None
+        self.secim_baslangici = None
         self.oge_listesi = []
         self.secili_oge_id = None
         self.son_oge_id = 0
@@ -194,12 +197,13 @@ class FotografSekmesi(SekmeDuzeni):
         cizim = ttk.LabelFrame(self.arac_paneli, text="Çizim Araçları", style="Panel.TLabelframe")
         cizim.grid(row=11, column=0, sticky="ew", pady=(0, 12)); cizim.columnconfigure((0, 1), weight=1)
         ttk.Label(cizim, text="Araç", style="Genel.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Combobox(cizim, textvariable=self.cizim_araci_var, values=["Kapalı", "Serbest Çizim", "Silgi", "Düz Çizgi", "Dikdörtgen", "Daire", "Ok"], state="readonly", style="Karanlik.TCombobox").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        ttk.Combobox(cizim, textvariable=self.cizim_araci_var, values=["Kapalı", "Rectangle Selection Tool", "Serbest Çizim", "Silgi", "Düz Çizgi", "Dikdörtgen", "Daire", "Ok"], state="readonly", style="Karanlik.TCombobox").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         ttk.Label(cizim, text="Renk", style="Genel.TLabel").grid(row=2, column=0, sticky="w")
         ttk.Combobox(cizim, textvariable=self.cizim_renk_var, values=list(self.metin_renkleri.keys()), state="readonly", style="Karanlik.TCombobox").grid(row=3, column=0, sticky="ew", padx=(0, 6), pady=(4, 8))
         ttk.Label(cizim, text="Fırça Boyutu", style="Genel.TLabel").grid(row=2, column=1, sticky="w")
         ttk.Combobox(cizim, textvariable=self.cizim_boyut_var, values=["2", "4", "6", "8", "12", "16"], state="readonly", style="Karanlik.TCombobox").grid(row=3, column=1, sticky="ew", pady=(4, 8))
         ttk.Label(cizim, text="Araç seçiliyse önizlemede sürükleyerek çizebilirsiniz.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=4, column=0, columnspan=2, sticky="ew")
+        buton(cizim, "Seçimi Temizle", self.secimi_temizle).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         ogeler = ttk.LabelFrame(self.arac_paneli, text="Öğe Listesi", style="Panel.TLabelframe")
         ogeler.grid(row=12, column=0, sticky="ew", pady=(0, 12)); ogeler.columnconfigure((0, 1), weight=1)
@@ -665,7 +669,17 @@ class FotografSekmesi(SekmeDuzeni):
         self._islem_sonrasi_guncelle(gorsel, "Son kırpma işlemi geri alındı.")
 
     def ayarlari_uygula(self) -> None:
-        self._islem_calistir(lambda: self.fotograf_servisi.renk_ayarlari_uygula(self.parlaklik_var.get(), self.kontrast_var.get(), self.doygunluk_var.get(), self.keskinlik_var.get(), self.ton_var.get()), "Parlaklık, kontrast, doygunluk, keskinlik ve ton ayarları uygulandı.")
+        self._islem_calistir(
+            lambda: self.fotograf_servisi.renk_ayarlari_uygula(
+                self.parlaklik_var.get(),
+                self.kontrast_var.get(),
+                self.doygunluk_var.get(),
+                self.keskinlik_var.get(),
+                self.ton_var.get(),
+                selection=self.selection,
+            ),
+            "Parlaklık, kontrast, doygunluk, keskinlik ve ton ayarları uygulandı.",
+        )
 
     def netlestir(self) -> None: self._islem_calistir(lambda: self.fotograf_servisi.netlestir(self.netlik_var.get()), "Fotoğraf netleştirildi.")
 
@@ -678,11 +692,13 @@ class FotografSekmesi(SekmeDuzeni):
         self._islem_sonrasi_guncelle(gorsel, "Son netleştirme işlemi geri alındı.")
 
     def filtre_uygula(self) -> None:
-        self._islem_calistir(lambda: self.fotograf_servisi.filtre_uygula(self.filtre_var.get()), f"{self.filtre_var.get()} filtresi uygulandı.")
+        self._islem_calistir(
+            lambda: self.fotograf_servisi.filtre_uygula(self.filtre_var.get(), selection=self.selection),
+            f"{self.filtre_var.get()} filtresi uygulandı.",
+        )
 
     def hizli_filtre_uygula(self, filtre_adi: str) -> None:
         self.filtre_var.set(filtre_adi); self.filtre_uygula()
-
     def _islem_calistir(self, islem, basari_mesaji: str, ogeleri_uygula_once: bool = True) -> None:
         if not self._gorsel_var_mi(): return
         if ogeleri_uygula_once:
@@ -704,6 +720,7 @@ class FotografSekmesi(SekmeDuzeni):
         self.metin_taslagi = None
         self.cizim_baslangici = None
         self.cizim_noktalari = []
+        self._secimi_gorsele_gore_duzelt(gorsel)
         self._oge_listesini_guncelle()
         self.kirpma_secimini_temizle(yalnizca_goruntu=False); self._bilgileri_guncelle(); self._onizleme_yenile(); self._filtre_onizlemelerini_guncelle(); self._durum_yaz(mesaj)
 
@@ -774,9 +791,11 @@ class FotografSekmesi(SekmeDuzeni):
         self.onizleme_tuvali.delete("all")
         self.onizleme_tuvali.create_image(x_konum, y_konum, image=self.onizleme_gorseli, anchor="nw")
         self.onizleme_tuvali.configure(scrollregion=(min(0, x_konum - 10), min(0, y_konum - 10), x_konum + gorsel.width + 10, y_konum + gorsel.height + 10))
+        self._secim_dikdortgenini_verilerden_guncelle()
         self._metin_taslagini_ciz()
         self._cizim_taslagini_ciz()
         self._kirpma_dikdortgenini_ciz()
+        self._secim_dikdortgenini_ciz()
         self.onizleme_etiketi.place_forget()
 
     def _goruntu_yerlesimini_hesapla(self, gorsel_genislik: int, gorsel_yukseklik: int, tuval_genislik: int, tuval_yukseklik: int) -> tuple[int, int]:
@@ -791,6 +810,14 @@ class FotografSekmesi(SekmeDuzeni):
         if not yalnizca_goruntu: self.kirp_x_var.set("0"); self.kirp_y_var.set("0")
         self._onizleme_yenile()
 
+    def secimi_temizle(self, durum_yaz: bool = True) -> None:
+        self.selection = None
+        self.secim_dikdortgeni = None
+        self.secim_baslangici = None
+        self._onizleme_yenile()
+        if durum_yaz and self.fotograf_servisi.calisma_gorseli is not None:
+            self._durum_yaz("Dikdörtgen seçim temizlendi.")
+
     def _kirpma_baslat(self, event) -> None:
         if not self._gorsel_var_mi(sessiz=True): return
         if self.goruntu_tasima_modu_var.get():
@@ -799,6 +826,15 @@ class FotografSekmesi(SekmeDuzeni):
                 return
             self.goruntu_tasiniyor = True
             self.goruntu_tasima_baslangici = (event.x, event.y)
+            return
+        if self.cizim_araci_var.get() == "Rectangle Selection Tool":
+            nokta = self._goruntu_icine_sinirla(event.x, event.y)
+            if nokta is None:
+                return
+            self.secim_baslangici = nokta
+            self.secim_dikdortgeni = (*nokta, *nokta)
+            self._secim_alanini_guncelle()
+            self._onizleme_yenile()
             return
         if self.cizim_araci_var.get() != "Kapalı":
             nokta = self._goruntu_icine_sinirla(event.x, event.y)
@@ -824,6 +860,13 @@ class FotografSekmesi(SekmeDuzeni):
             self.goruntu_tasima_baslangici = (event.x, event.y)
             self._onizleme_yenile()
             return
+        if self.secim_baslangici is not None and self.cizim_araci_var.get() == "Rectangle Selection Tool":
+            nokta = self._goruntu_icine_sinirla(event.x, event.y)
+            if nokta is None: return
+            self.secim_dikdortgeni = (*self.secim_baslangici, *nokta)
+            self._secim_alanini_guncelle()
+            self._onizleme_yenile()
+            return
         if self.cizim_baslangici is not None and self.cizim_araci_var.get() != "Kapalı":
             nokta = self._goruntu_icine_sinirla(event.x, event.y)
             if nokta is None: return
@@ -847,6 +890,16 @@ class FotografSekmesi(SekmeDuzeni):
             self.goruntu_tasima_baslangici = None
             self._durum_yaz("Görsel yeni konumuna taşındı.")
             return
+        if self.secim_baslangici is not None and self.cizim_araci_var.get() == "Rectangle Selection Tool":
+            nokta = self._goruntu_icine_sinirla(event.x, event.y)
+            if nokta is not None:
+                self.secim_dikdortgeni = (*self.secim_baslangici, *nokta)
+                self._secim_alanini_guncelle()
+            self.secim_baslangici = None
+            self._onizleme_yenile()
+            if self.selection is not None:
+                self._durum_yaz("Dikdörtgen seçim güncellendi.")
+            return
         if self.cizim_baslangici is not None and self.cizim_araci_var.get() != "Kapalı":
             nokta = self._goruntu_icine_sinirla(event.x, event.y)
             if nokta is not None and self.cizim_araci_var.get() not in ("Serbest Çizim", "Silgi"):
@@ -866,7 +919,6 @@ class FotografSekmesi(SekmeDuzeni):
             else: self._tutamaci_guncelle(nokta)
             self._kirpma_alanini_guncelle()
         self.kirpma_baslangici = None; self.kirpma_modu = None; self._onizleme_yenile(); self._durum_yaz("Kırpma alanı önizlemede güncellendi.")
-
     def _goruntu_icine_sinirla(self, x: int, y: int):
         if self.goruntu_alani is None: return None
         sol, ust, sag, alt = self.goruntu_alani
@@ -947,6 +999,76 @@ class FotografSekmesi(SekmeDuzeni):
         self.onizleme_tuvali.create_rectangle(sol, ust, sag, alt, outline="#5aa2ff", width=2, dash=(6, 3))
         for tx, ty in ((sol, ust), ((sol + sag) // 2, ust), (sag, ust), (sol, (ust + alt) // 2), (sag, (ust + alt) // 2), (sol, alt), ((sol + sag) // 2, alt), (sag, alt)):
             self.onizleme_tuvali.create_rectangle(tx - self.TUTAMAC_BOYUTU, ty - self.TUTAMAC_BOYUTU, tx + self.TUTAMAC_BOYUTU, ty + self.TUTAMAC_BOYUTU, fill="#5aa2ff", outline="#d7e7ff")
+
+    def _secim_alanini_guncelle(self) -> None:
+        if self.secim_dikdortgeni is None or self.goruntu_alani is None or self.fotograf_servisi.calisma_gorseli is None:
+            return
+        x1, y1, x2, y2 = self.secim_dikdortgeni
+        sol, ust, sag, alt = self.goruntu_alani
+        gorsel = self.fotograf_servisi.calisma_gorseli
+        oran_x = gorsel.width / max(sag - sol, 1)
+        oran_y = gorsel.height / max(alt - ust, 1)
+        bas_x = int((min(x1, x2) - sol) * oran_x)
+        bas_y = int((min(y1, y2) - ust) * oran_y)
+        bit_x = int((max(x1, x2) - sol) * oran_x)
+        bit_y = int((max(y1, y2) - ust) * oran_y)
+        genislik = max(1, bit_x - bas_x)
+        yukseklik = max(1, bit_y - bas_y)
+        self.selection = {"x": max(0, bas_x), "y": max(0, bas_y), "width": genislik, "height": yukseklik}
+
+    def _secim_dikdortgenini_verilerden_guncelle(self) -> None:
+        if self.selection is None or self.goruntu_alani is None or self.fotograf_servisi.calisma_gorseli is None or self.secim_baslangici is not None:
+            return
+        sol, ust, sag, alt = self.goruntu_alani
+        gorsel = self.fotograf_servisi.calisma_gorseli
+        oran_x = max(sag - sol, 1) / gorsel.width
+        oran_y = max(alt - ust, 1) / gorsel.height
+        x = int(self.selection.get("x", 0))
+        y = int(self.selection.get("y", 0))
+        genislik = int(self.selection.get("width", 0))
+        yukseklik = int(self.selection.get("height", 0))
+        if genislik <= 0 or yukseklik <= 0:
+            self.secim_dikdortgeni = None
+            return
+        self.secim_dikdortgeni = (
+            sol + round(x * oran_x),
+            ust + round(y * oran_y),
+            sol + round((x + genislik) * oran_x),
+            ust + round((y + yukseklik) * oran_y),
+        )
+
+    def _secim_dikdortgenini_ciz(self) -> None:
+        if self.secim_dikdortgeni is None or self.goruntu_alani is None:
+            return
+        x1, y1, x2, y2 = self.secim_dikdortgeni
+        sec_sol, sec_ust, sec_sag, sec_alt = min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
+        sol, ust, sag, alt = self.goruntu_alani
+        if sec_sag <= sec_sol or sec_alt <= sec_ust:
+            return
+        parcali_dolgular = [
+            (sol, ust, sag, sec_ust),
+            (sol, sec_alt, sag, alt),
+            (sol, sec_ust, sec_sol, sec_alt),
+            (sec_sag, sec_ust, sag, sec_alt),
+        ]
+        for x1o, y1o, x2o, y2o in parcali_dolgular:
+            if x2o > x1o and y2o > y1o:
+                self.onizleme_tuvali.create_rectangle(x1o, y1o, x2o, y2o, fill="#000000", stipple="gray25", outline="")
+        self.onizleme_tuvali.create_rectangle(sec_sol, sec_ust, sec_sag, sec_alt, outline="#ffd54a", width=2, dash=(6, 3))
+
+    def _secimi_gorsele_gore_duzelt(self, gorsel) -> None:
+        if self.selection is None:
+            return
+        x = max(0, min(int(self.selection.get("x", 0)), max(gorsel.width - 1, 0)))
+        y = max(0, min(int(self.selection.get("y", 0)), max(gorsel.height - 1, 0)))
+        genislik = min(int(self.selection.get("width", 0)), max(gorsel.width - x, 0))
+        yukseklik = min(int(self.selection.get("height", 0)), max(gorsel.height - y, 0))
+        if genislik <= 0 or yukseklik <= 0:
+            self.selection = None
+            self.secim_dikdortgeni = None
+            self.secim_baslangici = None
+            return
+        self.selection = {"x": x, "y": y, "width": genislik, "height": yukseklik}
 
     def _metin_taslagini_ciz(self) -> None:
         if self.goruntu_alani is None or self.fotograf_servisi.calisma_gorseli is None:

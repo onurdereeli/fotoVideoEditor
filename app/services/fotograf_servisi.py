@@ -163,6 +163,7 @@ class FotografServisi:
         doygunluk: float,
         keskinlik: float,
         ton: float,
+        selection: dict[str, int] | None = None,
     ) -> Image.Image:
         if ton <= 0:
             raise ValueError("Ton ayarı sıfırdan büyük olmalıdır.")
@@ -171,11 +172,17 @@ class FotografServisi:
             f"Renk ayarları: parlaklık {parlaklik:.2f}, kontrast {kontrast:.2f}, "
             f"doygunluk {doygunluk:.2f}, keskinlik {keskinlik:.2f}, ton {ton:.2f}"
         )
-        gorsel = ImageEnhance.Brightness(gorsel).enhance(parlaklik)
-        gorsel = ImageEnhance.Contrast(gorsel).enhance(kontrast)
-        gorsel = ImageEnhance.Color(gorsel).enhance(doygunluk)
-        gorsel = ImageEnhance.Sharpness(gorsel).enhance(keskinlik)
-        self.calisma_gorseli = self._gamma_duzelt(gorsel, ton)
+        def ayar_uygula(bolge: Image.Image) -> Image.Image:
+            bolge = ImageEnhance.Brightness(bolge).enhance(parlaklik)
+            bolge = ImageEnhance.Contrast(bolge).enhance(kontrast)
+            bolge = ImageEnhance.Color(bolge).enhance(doygunluk)
+            bolge = ImageEnhance.Sharpness(bolge).enhance(keskinlik)
+            return self._gamma_duzelt(bolge, ton)
+
+        if selection is not None:
+            self.calisma_gorseli = self._secili_alanda_uygula(gorsel, selection, ayar_uygula)
+        else:
+            self.calisma_gorseli = ayar_uygula(gorsel)
         self._filtre_tabanini_guncelle()
         self.son_islem_metni = "Renk ayarları uygulandı."
         return self.calisma_gorseli
@@ -278,10 +285,17 @@ class FotografServisi:
         self.son_islem_metni = f"{len(ogeler)} öğe görsele uygulandı."
         return self.calisma_gorseli
 
-    def filtre_uygula(self, filtre_adi: str) -> Image.Image:
+    def filtre_uygula(self, filtre_adi: str, selection: dict[str, int] | None = None) -> Image.Image:
         gorsel = self.filtre_temeli_gorsel or self.mevcut_gorsel()
         self._durumu_kaydet(f"Filtre: {filtre_adi}")
-        self.calisma_gorseli = self._filtreyi_uygula_gorsele(gorsel, filtre_adi)
+        if selection is not None:
+            self.calisma_gorseli = self._secili_alanda_uygula(
+                gorsel,
+                selection,
+                lambda bolge: self._filtreyi_uygula_gorsele(bolge, filtre_adi),
+            )
+        else:
+            self.calisma_gorseli = self._filtreyi_uygula_gorsele(gorsel, filtre_adi)
         self.son_islem_metni = f"{filtre_adi} filtresi uygulandı."
         return self.calisma_gorseli
 
@@ -323,6 +337,31 @@ class FotografServisi:
         if secilen is None:
             raise ValueError("Bilinmeyen filtre seçimi.")
         return gorsel.filter(secilen)
+
+    def _secili_alanda_uygula(self, gorsel: Image.Image, selection: dict[str, int] | None, islem) -> Image.Image:
+        kutu = self._secim_kutusunu_normalize_et(gorsel, selection)
+        if kutu is None:
+            return islem(gorsel.copy())
+        sonuc = gorsel.copy()
+        bolge = sonuc.crop(kutu)
+        islenmis_bolge = islem(bolge)
+        sonuc.paste(islenmis_bolge, kutu[:2])
+        return sonuc
+
+    def _secim_kutusunu_normalize_et(self, gorsel: Image.Image, selection: dict[str, int] | None):
+        if not selection:
+            return None
+        x = max(0, int(selection.get("x", 0)))
+        y = max(0, int(selection.get("y", 0)))
+        genislik = max(0, int(selection.get("width", 0)))
+        yukseklik = max(0, int(selection.get("height", 0)))
+        if genislik <= 0 or yukseklik <= 0 or x >= gorsel.width or y >= gorsel.height:
+            return None
+        sag = min(gorsel.width, x + genislik)
+        alt = min(gorsel.height, y + yukseklik)
+        if sag <= x or alt <= y:
+            return None
+        return (x, y, sag, alt)
 
     def _filtre_tabanini_guncelle(self) -> None:
         if self.calisma_gorseli is not None:
