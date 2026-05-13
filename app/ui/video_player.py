@@ -341,18 +341,22 @@ class VideoPlayer(ttk.Frame):
         self.columnconfigure(0, weight=1)
         self.rowconfigure(0, weight=1)
 
+        self.preview_section = ttk.Frame(self, style="Panel.TFrame")
+        self.preview_section.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
+        self.preview_section.columnconfigure(0, weight=1)
+        self.preview_section.rowconfigure(0, weight=1)
+
         self.render_host = tk.Frame(
-            self,
+            self.preview_section,
             bg="#000000",
             highlightthickness=1,
             highlightbackground="#444444",
             height=360,
             bd=0,
         )
-        self.render_host.grid(row=0, column=0, sticky="nsew", pady=(0, 12))
-        self.render_host.grid_propagate(False)
-        self.render_host.columnconfigure(0, weight=1)
-        self.render_host.rowconfigure(0, weight=1)
+        self.render_host.pack(fill="both", expand=True)
+        self.render_host.pack_propagate(False)
+        self._render_host_visible = True
 
         self.render_placeholder = tk.Label(
             self.render_host,
@@ -362,6 +366,15 @@ class VideoPlayer(ttk.Frame):
             font=("Segoe UI", 10, "bold"),
         )
         self.render_placeholder.place(relx=0.5, rely=0.5, anchor="center")
+
+        self.processed_preview = tk.Label(
+            self.preview_section,
+            bg="#000000",
+            bd=0,
+            highlightthickness=0,
+        )
+        self.processed_preview.place_forget()
+        self._processed_preview_image = None
 
         controls = ttk.Frame(self, style="Panel.TFrame")
         controls.grid(row=1, column=0, sticky="ew")
@@ -401,15 +414,18 @@ class VideoPlayer(ttk.Frame):
         ).grid(row=3, column=0, sticky="ew")
 
     def load_video(self, video_path: str, duration: float = 0.0) -> None:
+        self.hide_processed_preview()
         self.controller.bind_render_target(self.render_host)
         self.controller.load(video_path, duration)
         self._refresh_ui()
 
     def unload_video(self) -> None:
+        self.hide_processed_preview()
         self.controller.unload()
         self._refresh_ui()
 
     def play(self) -> None:
+        self.hide_processed_preview()
         self.controller.play()
         self._refresh_ui()
 
@@ -426,6 +442,28 @@ class VideoPlayer(ttk.Frame):
 
     def set_playback_rate(self, rate: float) -> None:
         self.controller.set_playback_rate(rate)
+
+    def show_processed_preview(self, image) -> None:
+        self._processed_preview_image = image
+        self.processed_preview.configure(image=image, text="")
+        self._set_render_host_visible(False)
+        self.processed_preview.place(relx=0.5, rely=0.5, anchor="center", relwidth=1.0, relheight=1.0)
+        self.processed_preview.lift()
+
+    def hide_processed_preview(self) -> None:
+        self.processed_preview.place_forget()
+        self._processed_preview_image = None
+        self._set_render_host_visible(True)
+
+    def _set_render_host_visible(self, visible: bool) -> None:
+        if visible and not self._render_host_visible:
+            self.render_host.pack(fill="both", expand=True)
+            self.render_host.pack_propagate(False)
+            self._render_host_visible = True
+            self.controller.bind_render_target(self.render_host)
+        elif not visible and self._render_host_visible:
+            self.render_host.pack_forget()
+            self._render_host_visible = False
 
     def _on_seek_press(self, _event=None) -> None:
         self._slider_dragging = True

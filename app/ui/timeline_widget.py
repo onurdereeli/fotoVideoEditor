@@ -6,6 +6,8 @@ from typing import Callable, Optional
 
 from PIL import ImageTk
 
+from app.ui import tema
+
 
 class TimelineWidget(ttk.Frame):
     """Minimal timeline canvas for video editing workflows."""
@@ -32,30 +34,30 @@ class TimelineWidget(ttk.Frame):
         self.clips: list[dict[str, float]] = []
         self.selected_clip_index = 0
 
-        self._clip_padding_x = 16
-        self._clip_top = 18
-        self._clip_bottom = self.height - 18
-        self._clip_fill = "#4c78a8"
-        self._clip_outline = "#7aa6d8"
-        self._selected_clip_fill = "#5b8ec7"
-        self._selected_clip_outline = "#9cc3ef"
-        self._bg_fill = "#171717"
-        self._track_fill = "#222222"
-        self._scrubber_fill = "#ff4d4f"
-        self._text_fill = "#d9d9d9"
-        self._handle_fill = "#f2c14e"
-        self._handle_outline = "#ffd978"
-        self._handle_width = 8
+        self._clip_padding_x = 12
+        self._clip_top = 14
+        self._clip_bottom = self.height - 14
+        self._clip_fill = tema.BUTON_IKINCIL
+        self._clip_outline = tema.CERCEVE
+        self._selected_clip_fill = tema.UCUNCUL_ARKA_PLAN
+        self._selected_clip_outline = tema.VURGU_MOR
+        self._bg_fill = tema.ONIZLEME_ZEMIN
+        self._track_fill = tema.SEGMENT_ARKA_PLAN
+        self._scrubber_fill = tema.PLAYHEAD_RENGI
+        self._text_fill = tema.METIN_RENGI
+        self._handle_fill = tema.VURGU_MOR
+        self._handle_outline = tema.VURGU_MOR_AKTIF
+        self._handle_width = 6
         self._active_handle: str | None = None
-        self._thumbnail_count = 10
-        self._thumbnail_height = max(self._clip_bottom - self._clip_top - 10, 12)
+        self._thumbnail_count = 6
+        self._thumbnail_height = max(self._clip_bottom - self._clip_top - 12, 10)
 
         self.canvas = tk.Canvas(
             self,
             height=self.height,
             bg=self._bg_fill,
             highlightthickness=1,
-            highlightbackground="#3b3b3b",
+            highlightbackground=tema.CERCEVE,
             bd=0,
         )
         self.canvas.pack(fill="x", expand=True)
@@ -267,11 +269,11 @@ class TimelineWidget(ttk.Frame):
 
             self.canvas.create_text(
                 clip_start + 10,
-                self._clip_top + 10,
+                self._clip_top + 9,
                 anchor="w",
-                text=f"Clip {index + 1}  {clip['start']:.2f}s - {clip['end']:.2f}s",
+                text=f"Clip {index + 1}",
                 fill=self._text_fill,
-                font=("Segoe UI", 9, "bold"),
+                font=("Segoe UI", 8, "bold"),
                 tags=(clip_tag, "clip_label"),
             )
 
