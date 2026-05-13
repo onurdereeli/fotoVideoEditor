@@ -6,9 +6,9 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 try:
-    from moviepy.editor import CompositeVideoClip, TextClip, VideoFileClip
+    from moviepy.editor import ColorClip, CompositeVideoClip, TextClip, VideoFileClip
 except ModuleNotFoundError:
-    from moviepy import CompositeVideoClip, TextClip, VideoFileClip
+    from moviepy import ColorClip, CompositeVideoClip, TextClip, VideoFileClip
 
 try:
     from moviepy.audio.fx.AudioFadeIn import AudioFadeIn
@@ -62,6 +62,8 @@ DESTEKLENEN_VIDEO_DOSYALARI = [
     ("Video Dosyaları", "*.mp4 *.mov *.avi *.mkv *.wmv *.webm"),
     ("Tüm Dosyalar", "*.*"),
 ]
+
+SOSYAL_MEDYA_DOLGU_RENGI = (11, 16, 32)
 
 
 class VideoServisi:
@@ -280,6 +282,99 @@ class VideoServisi:
         finally:
             calisma_klibi.close()
 
+    def gif_olarak_disari_aktar(
+        self,
+        hedef_yol: str,
+        baslangic: float,
+        bitis: float | None,
+        genislik: int | None,
+        *,
+        fps: int = 10,
+        rotate_degrees: int = 0,
+        flip_horizontal: bool = False,
+        flip_vertical: bool = False,
+        aspect_ratio: str = "Original",
+        speed_factor: float = 1.0,
+        brightness: int = 0,
+        contrast: int = 0,
+        saturation: int = 100,
+        gamma: float = 1.0,
+        black_white: bool = False,
+        style_effects: list[str] | None = None,
+        overlay_text: str = "",
+        overlay_font_size: int = 36,
+        overlay_color: str = "white",
+        overlay_position: str = "bottom",
+        overlay_start: float | None = None,
+        overlay_end: float | None = None,
+    ) -> None:
+        klip = self._klip_getir()
+        toplam_sure = float(klip.duration)
+
+        if baslangic < 0:
+            raise ValueError("GIF başlangıcı sıfırdan küçük olamaz.")
+        if bitis is not None and bitis <= baslangic:
+            raise ValueError("GIF bitişi başlangıçtan büyük olmalıdır.")
+        if baslangic >= toplam_sure:
+            raise ValueError("GIF başlangıcı video süresini aşıyor.")
+        if gamma <= 0:
+            raise ValueError("Gamma sıfırdan büyük olmalıdır.")
+        fps = max(1, min(int(fps), 30))
+
+        efektif_bitis = toplam_sure if bitis is None else min(bitis, toplam_sure)
+        if hasattr(klip, "subclip"):
+            calisma_klibi = klip.subclip(baslangic, efektif_bitis)
+        else:
+            calisma_klibi = klip.subclipped(baslangic, efektif_bitis)
+
+        calisma_klibi = self._hiz_uygula(calisma_klibi, speed_factor)
+        calisma_klibi = self._video_donusumlerini_uygula(
+            calisma_klibi,
+            rotate_degrees=rotate_degrees,
+            flip_horizontal=flip_horizontal,
+            flip_vertical=flip_vertical,
+            aspect_ratio=aspect_ratio,
+        )
+        calisma_klibi = self._gorsel_efektleri_uygula(
+            calisma_klibi,
+            brightness=brightness,
+            contrast=contrast,
+            saturation=saturation,
+            gamma=gamma,
+            black_white=black_white,
+        )
+        calisma_klibi = self._stil_efektleri_uygula(calisma_klibi, style_effects or [])
+        calisma_klibi = self._metin_katmani_uygula(
+            calisma_klibi,
+            overlay_text=overlay_text,
+            overlay_font_size=overlay_font_size,
+            overlay_color=overlay_color,
+            overlay_position=overlay_position,
+            overlay_start=overlay_start,
+            overlay_end=overlay_end,
+        )
+
+        if genislik is not None:
+            if genislik <= 0:
+                calisma_klibi.close()
+                raise ValueError("GIF genişliği sıfırdan büyük olmalıdır.")
+            mevcut_genislik = max(int(getattr(calisma_klibi, "w", 0) or 0), 1)
+            mevcut_yukseklik = max(int(getattr(calisma_klibi, "h", 0) or 0), 1)
+            yeni_yukseklik = max(1, int(round(mevcut_yukseklik * (genislik / mevcut_genislik))))
+            if hasattr(calisma_klibi, "resize"):
+                calisma_klibi = calisma_klibi.resize(newsize=(int(genislik), yeni_yukseklik))
+            else:
+                calisma_klibi = calisma_klibi.resized(new_size=(int(genislik), yeni_yukseklik))
+
+        try:
+            calisma_klibi.write_gif(
+                hedef_yol,
+                fps=fps,
+                logger=None,
+            )
+        finally:
+            calisma_klibi.close()
+
     def _onizleme_donusumlerini_uygula(
         self,
         frame: np.ndarray,
@@ -300,17 +395,11 @@ class VideoServisi:
         if flip_vertical:
             image = image.transpose(Image.FLIP_TOP_BOTTOM)
 
-        image = self._onizleme_aspect_ratio_kirp(image, aspect_ratio)
+        image = self._onizleme_aspect_ratio_sigdir(image, aspect_ratio)
         return np.asarray(image)
 
-    def _onizleme_aspect_ratio_kirp(self, image: Image.Image, aspect_ratio: str) -> Image.Image:
-        oran_haritasi = {
-            "16:9": 16 / 9,
-            "9:16": 9 / 16,
-            "1:1": 1.0,
-            "4:5": 4 / 5,
-        }
-        hedef_oran = oran_haritasi.get(aspect_ratio)
+    def _onizleme_aspect_ratio_sigdir(self, image: Image.Image, aspect_ratio: str) -> Image.Image:
+        hedef_oran = self._aspect_ratio_degeri_getir(aspect_ratio)
         if hedef_oran is None:
             return image
 
@@ -318,18 +407,14 @@ class VideoServisi:
         if genislik <= 0 or yukseklik <= 0:
             return image
 
-        mevcut_oran = genislik / yukseklik
-        if abs(mevcut_oran - hedef_oran) < 0.001:
+        hedef_genislik, hedef_yukseklik = self._hedef_tuval_boyutu(genislik, yukseklik, hedef_oran)
+        if hedef_genislik == genislik and hedef_yukseklik == yukseklik:
             return image
 
-        if mevcut_oran > hedef_oran:
-            yeni_genislik = max(int(yukseklik * hedef_oran), 1)
-            x1 = max((genislik - yeni_genislik) // 2, 0)
-            return image.crop((x1, 0, min(x1 + yeni_genislik, genislik), yukseklik))
-
-        yeni_yukseklik = max(int(genislik / hedef_oran), 1)
-        y1 = max((yukseklik - yeni_yukseklik) // 2, 0)
-        return image.crop((0, y1, genislik, min(y1 + yeni_yukseklik, yukseklik)))
+        tuval = Image.new("RGB", (hedef_genislik, hedef_yukseklik), SOSYAL_MEDYA_DOLGU_RENGI)
+        konum = ((hedef_genislik - genislik) // 2, (hedef_yukseklik - yukseklik) // 2)
+        tuval.paste(image, konum)
+        return tuval
 
     def _hiz_uygula(self, klip: VideoFileClip, speed_factor: float) -> VideoFileClip:
         speed_factor = max(0.5, min(float(speed_factor), 2.0))
@@ -370,18 +455,12 @@ class VideoServisi:
                 klip = klip.image_transform(np.flipud)
 
         if aspect_ratio != "Original":
-            klip = self._aspect_ratio_kirp(klip, aspect_ratio)
+            klip = self._aspect_ratio_sigdir(klip, aspect_ratio)
 
         return klip
 
-    def _aspect_ratio_kirp(self, klip: VideoFileClip, aspect_ratio: str) -> VideoFileClip:
-        oran_haritasi = {
-            "16:9": 16 / 9,
-            "9:16": 9 / 16,
-            "1:1": 1.0,
-            "4:5": 4 / 5,
-        }
-        hedef_oran = oran_haritasi.get(aspect_ratio)
+    def _aspect_ratio_sigdir(self, klip: VideoFileClip, aspect_ratio: str) -> VideoFileClip:
+        hedef_oran = self._aspect_ratio_degeri_getir(aspect_ratio)
         if hedef_oran is None:
             return klip
 
@@ -390,24 +469,61 @@ class VideoServisi:
         if genislik <= 0 or yukseklik <= 0:
             return klip
 
-        mevcut_oran = genislik / yukseklik
-        if abs(mevcut_oran - hedef_oran) < 0.001:
+        hedef_genislik, hedef_yukseklik = self._hedef_tuval_boyutu(genislik, yukseklik, hedef_oran)
+        if hedef_genislik == int(round(genislik)) and hedef_yukseklik == int(round(yukseklik)):
             return klip
+
+        try:
+            arka_plan = ColorClip(size=(hedef_genislik, hedef_yukseklik), color=SOSYAL_MEDYA_DOLGU_RENGI)
+        except TypeError:
+            arka_plan = ColorClip((hedef_genislik, hedef_yukseklik), color=SOSYAL_MEDYA_DOLGU_RENGI)
+
+        sure = float(getattr(klip, "duration", 0.0) or 0.0)
+        if hasattr(arka_plan, "with_duration"):
+            arka_plan = arka_plan.with_duration(sure)
+        elif hasattr(arka_plan, "set_duration"):
+            arka_plan = arka_plan.set_duration(sure)
+
+        if hasattr(klip, "with_position"):
+            yerlesimli_klip = klip.with_position(("center", "center"))
+        elif hasattr(klip, "set_position"):
+            yerlesimli_klip = klip.set_position(("center", "center"))
+        else:
+            yerlesimli_klip = klip
+
+        birlesik = CompositeVideoClip([arka_plan, yerlesimli_klip], size=(hedef_genislik, hedef_yukseklik))
+        if hasattr(birlesik, "with_audio") and getattr(klip, "audio", None) is not None:
+            birlesik = birlesik.with_audio(klip.audio)
+        elif hasattr(birlesik, "set_audio") and getattr(klip, "audio", None) is not None:
+            birlesik = birlesik.set_audio(klip.audio)
+        return birlesik
+
+    def _aspect_ratio_degeri_getir(self, aspect_ratio: str) -> float | None:
+        return {
+            "16:9": 16 / 9,
+            "9:16": 9 / 16,
+            "1:1": 1.0,
+            "4:5": 4 / 5,
+        }.get(aspect_ratio)
+
+    def _hedef_tuval_boyutu(
+        self,
+        genislik: float,
+        yukseklik: float,
+        hedef_oran: float,
+    ) -> tuple[int, int]:
+        mevcut_genislik = max(int(round(genislik)), 1)
+        mevcut_yukseklik = max(int(round(yukseklik)), 1)
+        mevcut_oran = mevcut_genislik / mevcut_yukseklik
+        if abs(mevcut_oran - hedef_oran) < 0.001:
+            return mevcut_genislik, mevcut_yukseklik
 
         if mevcut_oran > hedef_oran:
-            yeni_genislik = yukseklik * hedef_oran
-            x1 = max((genislik - yeni_genislik) / 2, 0)
-            x2 = x1 + yeni_genislik
-            if hasattr(klip, "cropped"):
-                return klip.cropped(x1=x1, y1=0, x2=x2, y2=yukseklik)
-            return klip
+            hedef_yukseklik = max(int(round(mevcut_genislik / hedef_oran)), mevcut_yukseklik)
+            return mevcut_genislik, hedef_yukseklik
 
-        yeni_yukseklik = genislik / hedef_oran
-        y1 = max((yukseklik - yeni_yukseklik) / 2, 0)
-        y2 = y1 + yeni_yukseklik
-        if hasattr(klip, "cropped"):
-            return klip.cropped(x1=0, y1=y1, x2=genislik, y2=y2)
-        return klip
+        hedef_genislik = max(int(round(mevcut_yukseklik * hedef_oran)), mevcut_genislik)
+        return hedef_genislik, mevcut_yukseklik
 
     def _gorsel_efektleri_uygula(
         self,

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
+import customtkinter as ctk
 from PIL import ImageTk
 from app.services.fotograf_servisi import DESTEKLENEN_DOSYALAR, FotografServisi
 from app.ui import tema
@@ -53,7 +54,7 @@ class FotografSekmesi(SekmeDuzeni):
         self.kirp_yukseklik_var = tk.StringVar(value="400")
         self.kirp_orani_var = tk.StringVar(value="Serbest Oran")
         self.sosyal_medya_var = tk.StringVar(value=sosyal_medya_oran_adlari()[0])
-        self.sosyal_medya_modu_var = tk.StringVar(value="Otomatik Kırp")
+        self.sosyal_medya_modu_var = tk.StringVar(value="Kırpmadan Sığdır")
         self.sosyal_medya_oneri_var = tk.StringVar(value="Önerilen Boyut: -")
         self.sosyal_medya_cikti_var = tk.StringVar(value=GENEL_HAZIR_CIKTILAR[0])
         self.parlaklik_var = tk.DoubleVar(value=1.0)
@@ -80,6 +81,7 @@ class FotografSekmesi(SekmeDuzeni):
         self.oge_listesi = []
         self.secili_oge_id = None
         self.son_oge_id = 0
+        self.kaydirici_etiketleri = {}
 
         self._icerik_kur()
         self._sosyal_medya_bilgisini_guncelle()
@@ -95,47 +97,47 @@ class FotografSekmesi(SekmeDuzeni):
     def _icerik_kur(self) -> None:
         self.arac_paneli.rowconfigure(99, weight=1)
         dosya = ttk.LabelFrame(self.arac_paneli, text="Dosya İşlemleri", style="Panel.TLabelframe")
-        dosya.grid(row=1, column=0, sticky="ew", pady=(0, 12)); dosya.columnconfigure(0, weight=1)
-        ttk.Label(dosya, text="Düzenlemek istediğiniz görseli açın ve sonucu kaydedin.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        buton(dosya, "Fotoğraf Aç", self.fotograf_ac).grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        buton(dosya, "Kaydet", self.kaydet).grid(row=2, column=0, sticky="ew")
-        buton(dosya, "Sıfırla", self.ayarlari_sifirla).grid(row=3, column=0, sticky="ew", pady=(8, 0))
+        dosya.grid(row=1, column=0, sticky="ew", pady=(0, 14)); dosya.columnconfigure((0, 1), weight=1)
+        ttk.Label(dosya, text="Düzenlemek istediğiniz görseli açın, hızlıca çalışın ve sonucu kaydedin.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        buton(dosya, "Fotoğraf Aç", self.fotograf_ac, varyant="primary").grid(row=1, column=0, sticky="ew", padx=(0, 6), pady=(0, 8))
+        buton(dosya, "Kaydet", self.kaydet, varyant="primary").grid(row=1, column=1, sticky="ew", padx=(6, 0), pady=(0, 8))
+        buton(dosya, "Sıfırla", self.ayarlari_sifirla).grid(row=2, column=0, columnspan=2, sticky="ew")
 
         gecmis = ttk.LabelFrame(self.arac_paneli, text="Geçmiş", style="Panel.TLabelframe")
-        gecmis.grid(row=2, column=0, sticky="ew", pady=(0, 12)); gecmis.columnconfigure((0, 1), weight=1)
+        gecmis.grid(row=2, column=0, sticky="ew", pady=(0, 14)); gecmis.columnconfigure((0, 1), weight=1)
         self.geri_al_butonu = buton(gecmis, "Geri Al", self.geri_al); self.geri_al_butonu.grid(row=0, column=0, sticky="ew", padx=(0, 5))
         self.yinele_butonu = buton(gecmis, "Yinele", self.yinele); self.yinele_butonu.grid(row=0, column=1, sticky="ew", padx=(5, 0))
-        ttk.Label(gecmis, textvariable=self.son_islem_var, style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 6))
-        self.gecmis_liste_kutusu = tk.Listbox(gecmis, height=5, bg=tema.ONIZLEME_ZEMIN, fg=tema.METIN_RENGI, selectbackground=tema.VURGU_MAVI, selectforeground=tema.METIN_RENGI, highlightthickness=1, highlightbackground=tema.CERCEVE, relief="flat", activestyle="none")
+        ttk.Label(gecmis, textvariable=self.son_islem_var, style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(8, 8))
+        self.gecmis_liste_kutusu = self._liste_kutusu_olustur(gecmis, height=5)
         self.gecmis_liste_kutusu.grid(row=2, column=0, columnspan=2, sticky="ew")
 
         temel = ttk.LabelFrame(self.arac_paneli, text="Temel Dönüştürme", style="Panel.TLabelframe")
         temel.grid(row=3, column=0, sticky="ew", pady=(0, 12)); temel.columnconfigure((0, 1), weight=1)
-        buton(temel, "Sola Döndür", lambda: self.dondur(90)).grid(row=0, column=0, sticky="ew", padx=(0, 5))
-        buton(temel, "Sağa Döndür", lambda: self.dondur(-90)).grid(row=0, column=1, sticky="ew", padx=(5, 0))
-        buton(temel, "Yatay Çevir", self.yatay_cevir).grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
-        buton(temel, "Dikey Çevir", self.dikey_cevir).grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
+        buton(temel, "Sol", lambda: self.dondur(90)).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        buton(temel, "Sağ", lambda: self.dondur(-90)).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        buton(temel, "Yatay", self.yatay_cevir).grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
+        buton(temel, "Dikey", self.dikey_cevir).grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
 
         gorunum = ttk.LabelFrame(self.arac_paneli, text="Görünüm", style="Panel.TLabelframe")
-        gorunum.grid(row=4, column=0, sticky="ew", pady=(0, 12)); gorunum.columnconfigure((0, 1), weight=1)
-        buton(gorunum, "Yakınlaştır", self.yakinlastir).grid(row=0, column=0, sticky="ew", padx=(0, 5))
-        buton(gorunum, "Uzaklaştır", self.uzaklastir).grid(row=0, column=1, sticky="ew", padx=(5, 0))
-        buton(gorunum, "Ekrana Sığdır", self.ekrana_sigdir).grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
-        buton(gorunum, "%100 Göster", self.orijinal_boyutta_goster).grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
+        gorunum.grid(row=4, column=0, sticky="ew", pady=(0, 14)); gorunum.columnconfigure((0, 1), weight=1)
+        buton(gorunum, "Yakın", self.yakinlastir).grid(row=0, column=0, sticky="ew", padx=(0, 5))
+        buton(gorunum, "Uzak", self.uzaklastir).grid(row=0, column=1, sticky="ew", padx=(5, 0))
+        buton(gorunum, "Sığdır", self.ekrana_sigdir).grid(row=1, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
+        buton(gorunum, "%100", self.orijinal_boyutta_goster).grid(row=1, column=1, sticky="ew", padx=(5, 0), pady=(8, 0))
         buton(gorunum, "Ortala", self.goruntuyu_ortala).grid(row=2, column=0, sticky="ew", padx=(0, 5), pady=(8, 0))
         ttk.Checkbutton(gorunum, text="Taşıma Modu", variable=self.goruntu_tasima_modu_var, command=self._tasima_modunu_degistir, style="Switch.TCheckbutton").grid(row=2, column=1, sticky="w", padx=(5, 0), pady=(8, 0))
 
         boyut = ttk.LabelFrame(self.arac_paneli, text="Yeniden Boyutlandır", style="Panel.TLabelframe")
-        boyut.grid(row=5, column=0, sticky="ew", pady=(0, 12)); boyut.columnconfigure((0, 1), weight=1)
-        ttk.Label(boyut, text="Piksel girerek boyutu güncelleyin.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        boyut.grid(row=5, column=0, sticky="ew", pady=(0, 14)); boyut.columnconfigure((0, 1), weight=1)
+        ttk.Label(boyut, text="Piksel bazlı çalışma için ölçüleri buradan güncelleyin.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         self._alan_olustur(boyut, "Genişlik", self.genislik_var, 1, 0)
         self._alan_olustur(boyut, "Yükseklik", self.yukseklik_var, 1, 1)
         ttk.Checkbutton(boyut, text="Oranı Koru", variable=self.orani_koru_var, style="Switch.TCheckbutton").grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 8))
-        buton(boyut, "Boyutu Uygula", self.yeniden_boyutlandir).grid(row=4, column=0, columnspan=2, sticky="ew")
+        buton(boyut, "Boyutu Uygula", self.yeniden_boyutlandir, varyant="primary").grid(row=4, column=0, columnspan=2, sticky="ew")
 
         kirp = ttk.LabelFrame(self.arac_paneli, text="Kırpma", style="Panel.TLabelframe")
-        kirp.grid(row=6, column=0, sticky="ew", pady=(0, 12)); kirp.columnconfigure((0, 1), weight=1)
-        ttk.Label(kirp, text="Önizlemede alan seçebilir veya oran belirleyebilirsiniz.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        kirp.grid(row=6, column=0, sticky="ew", pady=(0, 14)); kirp.columnconfigure((0, 1), weight=1)
+        ttk.Label(kirp, text="Önizlemede alan seçebilir, sabit oran kullanabilir ve kırpma akışını hızlıca yönetebilirsiniz.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         ttk.Label(kirp, text="Kırpma Oranı", style="Genel.TLabel").grid(row=1, column=0, sticky="w")
         ttk.Combobox(kirp, textvariable=self.kirp_orani_var, values=["Serbest Oran", "1:1", "4:3", "16:9"], state="readonly", style="Karanlik.TCombobox").grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         self._alan_olustur(kirp, "Başlangıç X", self.kirp_x_var, 3, 0)
@@ -143,77 +145,85 @@ class FotografSekmesi(SekmeDuzeni):
         self._alan_olustur(kirp, "Genişlik", self.kirp_genislik_var, 5, 0)
         self._alan_olustur(kirp, "Yükseklik", self.kirp_yukseklik_var, 5, 1)
         buton(kirp, "Oranı Uygula", self.kirpma_oranini_uygula).grid(row=7, column=0, columnspan=2, sticky="ew", pady=(8, 6))
-        buton(kirp, "Kırpmayı Uygula", self.kirp).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(kirp, "Kırpmayı Uygula", self.kirp, varyant="primary").grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         buton(kirp, "Kırpmayı Geri Al", self.kirpmayi_geri_al).grid(row=9, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         buton(kirp, "Seçimi Temizle", self.kirpma_secimini_temizle).grid(row=10, column=0, columnspan=2, sticky="ew")
 
         renk = ttk.LabelFrame(self.arac_paneli, text="Renk Ayarları", style="Panel.TLabelframe")
-        renk.grid(row=7, column=0, sticky="ew", pady=(0, 12)); renk.columnconfigure(0, weight=1)
+        renk.grid(row=7, column=0, sticky="ew", pady=(0, 14)); renk.columnconfigure(0, weight=1)
         self._kaydirici_olustur(renk, "Parlaklık", self.parlaklik_var, 0, 0.2, 2.5)
         self._kaydirici_olustur(renk, "Kontrast", self.kontrast_var, 2, 0.2, 2.5)
         self._kaydirici_olustur(renk, "Doygunluk", self.doygunluk_var, 4, 0.2, 2.5)
         self._kaydirici_olustur(renk, "Keskinlik", self.keskinlik_var, 6, 0.2, 3.0)
         self._kaydirici_olustur(renk, "Ton", self.ton_var, 8, 0.4, 2.0)
-        buton(renk, "Renk Ayarlarını Uygula", self.ayarlari_uygula).grid(row=10, column=0, sticky="ew")
+        buton(renk, "Renk Ayarlarını Uygula", self.ayarlari_uygula, varyant="primary").grid(row=10, column=0, sticky="ew")
 
         netlik = ttk.LabelFrame(self.arac_paneli, text="Netleştirme", style="Panel.TLabelframe")
-        netlik.grid(row=8, column=0, sticky="ew", pady=(0, 12)); netlik.columnconfigure(0, weight=1)
-        ttk.Label(netlik, text="Bulanık fotoğraflarda detayları daha belirgin hale getirir.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        netlik.grid(row=8, column=0, sticky="ew", pady=(0, 14)); netlik.columnconfigure(0, weight=1)
+        ttk.Label(netlik, text="Bulanık fotoğraflarda detayları daha belirgin hale getirir.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, sticky="ew", pady=(0, 8))
         self._kaydirici_olustur(netlik, "Netlik Seviyesi", self.netlik_var, 1, 0.5, 3.0)
-        buton(netlik, "Netleştir", self.netlestir).grid(row=3, column=0, sticky="ew", pady=(0, 6))
+        buton(netlik, "Netleştir", self.netlestir, varyant="primary").grid(row=3, column=0, sticky="ew", pady=(0, 6))
         buton(netlik, "Netleştirmeyi Geri Al", self.netlestirmeyi_geri_al).grid(row=4, column=0, sticky="ew")
 
         filtre = ttk.LabelFrame(self.arac_paneli, text="Filtreler", style="Panel.TLabelframe")
-        filtre.grid(row=9, column=0, sticky="ew", pady=(0, 12)); filtre.columnconfigure(0, weight=1)
-        ttk.Label(filtre, text="Tek adımda görünüm değişikliği uygulayın.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        filtre.grid(row=9, column=0, sticky="ew", pady=(0, 14)); filtre.columnconfigure(0, weight=1)
+        ttk.Label(filtre, text="Tek adımda görünüm değişikliği uygulayın ya da kart önizlemelerinden seçim yapın.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, sticky="ew", pady=(0, 8))
         fav = ttk.Frame(filtre, style="Panel.TFrame"); fav.grid(row=1, column=0, sticky="ew", pady=(0, 8)); fav.columnconfigure((0, 1), weight=1)
         for i, ad in enumerate(self.favori_filtreler):
             buton(fav, ad, lambda secilen=ad: self.hizli_filtre_uygula(secilen)).grid(row=i // 2, column=i % 2, sticky="ew", padx=3, pady=3)
         ttk.Combobox(filtre, textvariable=self.filtre_var, values=["Orijinal", "Siyah Beyaz", "Sepya", "Bulanıklaştır", "Keskinleştir", "Kenar Güçlendir", "Kabartma", "Detay Artır", "Yumuşat", "Kontur", "Negatif", "Posterize"], state="readonly", style="Karanlik.TCombobox").grid(row=2, column=0, sticky="ew", pady=(0, 8))
-        buton(filtre, "Filtreyi Uygula", self.filtre_uygula).grid(row=3, column=0, sticky="ew", pady=(0, 8))
+        buton(filtre, "Filtreyi Uygula", self.filtre_uygula, varyant="primary").grid(row=3, column=0, sticky="ew", pady=(0, 8))
         ttk.Label(filtre, text="Hızlı önizleme için kartlara tıklayın.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=4, column=0, sticky="w", pady=(0, 8))
-        self.filtre_kart_alani = tk.Frame(filtre, bg=tema.IKINCIL_ARKA_PLAN); self.filtre_kart_alani.grid(row=5, column=0, sticky="ew"); self.filtre_kart_alani.grid_columnconfigure((0, 1), weight=1)
+        self.filtre_kart_alani = tk.Frame(filtre, bg=tema.PANEL_ARKA_PLAN); self.filtre_kart_alani.grid(row=5, column=0, sticky="ew"); self.filtre_kart_alani.grid_columnconfigure((0, 1), weight=1)
         self.filtre_kartlari = {}
         for i, ad in enumerate(self.onizleme_filtreleri):
-            kart = tk.Label(self.filtre_kart_alani, text=ad, bg=tema.ONIZLEME_ZEMIN, fg=tema.METIN_RENGI, cursor="hand2", justify="center", relief="flat", bd=1, padx=6, pady=6)
+            kart = tk.Label(self.filtre_kart_alani, text=ad, bg=tema.YUMUSAK_KART_ARKA_PLAN, fg=tema.METIN_RENGI, cursor="hand2", justify="center", relief="flat", bd=0, padx=10, pady=10, highlightthickness=1, highlightbackground=tema.CERCEVE, font=("Segoe UI Semibold", 10))
             kart.grid(row=i // 2, column=i % 2, sticky="ew", padx=4, pady=4)
             kart.bind("<Button-1>", lambda _e, secilen=ad: self.hizli_filtre_uygula(secilen))
             self.filtre_kartlari[ad] = kart
 
         metin = ttk.LabelFrame(self.arac_paneli, text="Yazı Ekleme", style="Panel.TLabelframe")
-        metin.grid(row=10, column=0, sticky="ew", pady=(0, 12)); metin.columnconfigure((0, 1), weight=1)
-        ttk.Label(metin, text="Metni yazın, önizlemede taşıyın ve sonra görsele uygulayın.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        metin.grid(row=10, column=0, sticky="ew", pady=(0, 14)); metin.columnconfigure((0, 1), weight=1)
+        ttk.Label(metin, text="Metni yazın, önizlemede taşıyın ve sonra görsele uygulayın.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         ttk.Label(metin, text="Metin", style="Genel.TLabel").grid(row=1, column=0, columnspan=2, sticky="w")
-        ttk.Entry(metin, textvariable=self.metin_icerik_var, style="Karanlik.TEntry").grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        ctk.CTkEntry(
+            metin,
+            textvariable=self.metin_icerik_var,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        ).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         ttk.Label(metin, text="Yazı Boyutu", style="Genel.TLabel").grid(row=3, column=0, sticky="w")
         ttk.Combobox(metin, textvariable=self.metin_boyut_var, values=["18", "24", "28", "32", "40", "48"], state="readonly", style="Karanlik.TCombobox").grid(row=4, column=0, sticky="ew", padx=(0, 6), pady=(4, 8))
         ttk.Label(metin, text="Yazı Rengi", style="Genel.TLabel").grid(row=3, column=1, sticky="w")
         ttk.Combobox(metin, textvariable=self.metin_renk_var, values=list(self.metin_renkleri.keys()), state="readonly", style="Karanlik.TCombobox").grid(row=4, column=1, sticky="ew", pady=(4, 8))
-        buton(metin, "Metni Hazırla", self.metin_taslagi_hazirla).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(metin, "Metni Hazırla", self.metin_taslagi_hazirla, varyant="primary").grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         buton(metin, "Metni Güncelle", self.metin_taslagi_guncelle).grid(row=6, column=0, sticky="ew", padx=(0, 5))
         buton(metin, "Metni Sil", self.metin_taslagi_sil).grid(row=6, column=1, sticky="ew", padx=(5, 0))
         buton(metin, "Metni Görsele Uygula", self.metni_uygula).grid(row=7, column=0, columnspan=2, sticky="ew", pady=(6, 0))
 
         cizim = ttk.LabelFrame(self.arac_paneli, text="Çizim Araçları", style="Panel.TLabelframe")
-        cizim.grid(row=11, column=0, sticky="ew", pady=(0, 12)); cizim.columnconfigure((0, 1), weight=1)
+        cizim.grid(row=11, column=0, sticky="ew", pady=(0, 14)); cizim.columnconfigure((0, 1), weight=1)
         ttk.Label(cizim, text="Araç", style="Genel.TLabel").grid(row=0, column=0, sticky="w")
         ttk.Combobox(cizim, textvariable=self.cizim_araci_var, values=["Kapalı", "Rectangle Selection Tool", "Serbest Çizim", "Silgi", "Düz Çizgi", "Dikdörtgen", "Daire", "Ok"], state="readonly", style="Karanlik.TCombobox").grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         ttk.Label(cizim, text="Renk", style="Genel.TLabel").grid(row=2, column=0, sticky="w")
         ttk.Combobox(cizim, textvariable=self.cizim_renk_var, values=list(self.metin_renkleri.keys()), state="readonly", style="Karanlik.TCombobox").grid(row=3, column=0, sticky="ew", padx=(0, 6), pady=(4, 8))
         ttk.Label(cizim, text="Fırça Boyutu", style="Genel.TLabel").grid(row=2, column=1, sticky="w")
         ttk.Combobox(cizim, textvariable=self.cizim_boyut_var, values=["2", "4", "6", "8", "12", "16"], state="readonly", style="Karanlik.TCombobox").grid(row=3, column=1, sticky="ew", pady=(4, 8))
-        ttk.Label(cizim, text="Araç seçiliyse önizlemede sürükleyerek çizebilirsiniz.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=4, column=0, columnspan=2, sticky="ew")
+        ttk.Label(cizim, text="Araç seçiliyse önizlemede sürükleyerek çizebilirsiniz.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=4, column=0, columnspan=2, sticky="ew")
         buton(cizim, "Seçimi Temizle", self.secimi_temizle).grid(row=5, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         ogeler = ttk.LabelFrame(self.arac_paneli, text="Öğe Listesi", style="Panel.TLabelframe")
-        ogeler.grid(row=12, column=0, sticky="ew", pady=(0, 12)); ogeler.columnconfigure((0, 1), weight=1)
-        ttk.Label(ogeler, text="Metin ve çizim öğelerini buradan seçebilir, gizleyebilir veya silebilirsiniz.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
-        self.oge_liste_kutusu = tk.Listbox(ogeler, height=6, bg=tema.ONIZLEME_ZEMIN, fg=tema.METIN_RENGI, selectbackground=tema.VURGU_MAVI, selectforeground=tema.METIN_RENGI, highlightthickness=1, highlightbackground=tema.CERCEVE, relief="flat", activestyle="none")
+        ogeler.grid(row=12, column=0, sticky="ew", pady=(0, 14)); ogeler.columnconfigure((0, 1), weight=1)
+        ttk.Label(ogeler, text="Metin ve çizim öğelerini buradan seçebilir, gizleyebilir veya silebilirsiniz.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        self.oge_liste_kutusu = self._liste_kutusu_olustur(ogeler, height=6)
         self.oge_liste_kutusu.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         self.oge_liste_kutusu.bind("<<ListboxSelect>>", self._oge_secimini_degisti)
-        buton(ogeler, "Gizle / Göster", self.secili_ogeyi_gizle_goster).grid(row=2, column=0, sticky="ew", padx=(0, 5))
-        buton(ogeler, "Seçili Öğeyi Sil", self.secili_ogeyi_sil).grid(row=2, column=1, sticky="ew", padx=(5, 0))
-        buton(ogeler, "Görünen Öğeleri Uygula", self.gorunen_ogeleri_uygula).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        buton(ogeler, "Gizle / Göster", self.secili_ogeyi_gizle_goster).grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(ogeler, "Seçili Öğeyi Sil", self.secili_ogeyi_sil).grid(row=3, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(ogeler, "Görünen Öğeleri Uygula", self.gorunen_ogeleri_uygula, varyant="primary").grid(row=4, column=0, columnspan=2, sticky="ew")
 
         bilgi = ttk.LabelFrame(self.arac_paneli, text="Fotoğraf Bilgisi", style="Panel.TLabelframe")
         bilgi.grid(row=13, column=0, sticky="ew"); bilgi.columnconfigure(0, weight=1)
@@ -223,28 +233,112 @@ class FotografSekmesi(SekmeDuzeni):
 
         sosyal = ttk.LabelFrame(self.arac_paneli, text="Sosyal Medya Oranları", style="Panel.TLabelframe")
         sosyal.grid(row=14, column=0, sticky="ew", pady=(12, 0)); sosyal.columnconfigure((0, 1), weight=1)
-        ttk.Label(sosyal, text="Instagram, Facebook ve X için hazır oranlara hızlıca geçebilirsiniz.", style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        ttk.Label(sosyal, text="Instagram, Facebook ve X için hazır oranlara hızlıca geçebilirsiniz.", style="Aciklama.TLabel", wraplength=248, justify="left").grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         ttk.Label(sosyal, text="Hazır Oran", style="Genel.TLabel").grid(row=1, column=0, columnspan=2, sticky="w")
         ttk.Combobox(sosyal, textvariable=self.sosyal_medya_var, values=sosyal_medya_oran_adlari(), state="readonly", style="Karanlik.TCombobox").grid(row=2, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         ttk.Label(sosyal, text="Uygulama Yöntemi", style="Genel.TLabel").grid(row=3, column=0, columnspan=2, sticky="w")
-        ttk.Combobox(sosyal, textvariable=self.sosyal_medya_modu_var, values=["Otomatik Kırp", "Kırpmadan Sığdır"], state="readonly", style="Karanlik.TCombobox").grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        ttk.Combobox(sosyal, textvariable=self.sosyal_medya_modu_var, values=["Kırpmadan Sığdır", "Ortadan Kırp"], state="readonly", style="Karanlik.TCombobox").grid(row=4, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         ttk.Label(sosyal, textvariable=self.sosyal_medya_oneri_var, style="Aciklama.TLabel", wraplength=240, justify="left").grid(row=5, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         ttk.Label(sosyal, text="Hazır Çıktı Boyutu", style="Genel.TLabel").grid(row=6, column=0, columnspan=2, sticky="w")
         self.sosyal_medya_cikti_kutusu = ttk.Combobox(sosyal, textvariable=self.sosyal_medya_cikti_var, values=GENEL_HAZIR_CIKTILAR, state="readonly", style="Karanlik.TCombobox")
         self.sosyal_medya_cikti_kutusu.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(4, 8))
-        buton(sosyal, "Oranı Önizlemeye Hazırla", self.sosyal_medya_onizleme_hazirla).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, 6))
-        buton(sosyal, "Seçili Oranı Uygula", self.sosyal_medya_oranini_uygula).grid(row=9, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(sosyal, "Önizlemeye Hazırla", self.sosyal_medya_onizleme_hazirla).grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        buton(sosyal, "Seçili Oranı Uygula", self.sosyal_medya_oranini_uygula, varyant="primary").grid(row=9, column=0, columnspan=2, sticky="ew", pady=(0, 6))
         buton(sosyal, "Çıktı Boyutunu Uygula", self.sosyal_medya_cikti_boyutunu_uygula).grid(row=10, column=0, columnspan=2, sticky="ew")
+
+    def _ust_ozet_karti_olustur(self) -> None:
+        kart = ctk.CTkFrame(
+            self.arac_paneli,
+            fg_color=tema.YUMUSAK_KART_ARKA_PLAN,
+            corner_radius=tema.INCE_KOSE_YARICAPI,
+            border_width=1,
+            border_color=tema.CERCEVE,
+        )
+        kart.grid(row=0, column=0, sticky="ew", pady=(0, 14))
+        kart.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            kart,
+            text="Fotoğraf Stüdyosu",
+            text_color=tema.METIN_RENGI,
+            font=("Segoe UI Semibold", 16),
+        ).grid(row=0, column=0, sticky="w", padx=14, pady=(14, 4))
+        ctk.CTkLabel(
+            kart,
+            text="Kırpma, filtre ve renk düzenleme araçları bu panelde bir arada.",
+            text_color=tema.SOLUK_METIN,
+            font=("Segoe UI", 11),
+            wraplength=248,
+            justify="left",
+        ).grid(row=1, column=0, sticky="w", padx=14, pady=(0, 12))
+
+    def _liste_kutusu_olustur(self, parent, height: int) -> tk.Listbox:
+        return tk.Listbox(
+            parent,
+            height=height,
+            bg=tema.YUMUSAK_KART_ARKA_PLAN,
+            fg=tema.METIN_RENGI,
+            selectbackground=tema.VURGU_MAVI,
+            selectforeground=tema.METIN_RENGI,
+            highlightthickness=1,
+            highlightbackground=tema.CERCEVE,
+            relief="flat",
+            activestyle="none",
+            bd=0,
+            font=("Segoe UI", 10),
+        )
 
     def _alan_olustur(self, parent, etiket, degisken, satir, sutun):
         ttk.Label(parent, text=etiket, style="Genel.TLabel").grid(row=satir, column=sutun, sticky="w", padx=(0, 6), pady=(0, 4))
-        giris = ttk.Entry(parent, textvariable=degisken, style="Karanlik.TEntry", width=10)
+        giris = ctk.CTkEntry(
+            parent,
+            textvariable=degisken,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
         giris.grid(row=satir + 1, column=sutun, sticky="ew", padx=(0, 6 if sutun == 0 else 0), pady=(0, 6))
         return giris
 
     def _kaydirici_olustur(self, parent, etiket, degisken, satir, baslangic, bitis):
-        ttk.Label(parent, text=etiket, style="Genel.TLabel").grid(row=satir, column=0, sticky="w")
-        ttk.Scale(parent, from_=baslangic, to=bitis, variable=degisken, orient="horizontal", style="Karanlik.Horizontal.TScale").grid(row=satir + 1, column=0, sticky="ew", pady=(4, 8))
+        ust = ctk.CTkFrame(parent, fg_color="transparent")
+        ust.grid(row=satir, column=0, sticky="ew")
+        ust.grid_columnconfigure(0, weight=1)
+        ttk.Label(ust, text=etiket, style="Genel.TLabel").grid(row=0, column=0, sticky="w")
+        deger_etiketi = ctk.CTkLabel(
+            ust,
+            text=self._kaydirici_degeri_bicimlendir(degisken.get()),
+            text_color=tema.SOLUK_METIN,
+            font=("Segoe UI", 11),
+        )
+        deger_etiketi.grid(row=0, column=1, sticky="e")
+        self.kaydirici_etiketleri[str(degisken)] = deger_etiketi
+
+        kaydirici = ctk.CTkSlider(
+            parent,
+            from_=baslangic,
+            to=bitis,
+            number_of_steps=120,
+            progress_color=tema.VURGU_MOR,
+            button_color=tema.VURGU_MOR_AKTIF,
+            button_hover_color=tema.VURGU_MOR,
+            fg_color=tema.SEGMENT_ARKA_PLAN,
+            command=lambda deger, hedef=degisken, anahtar=str(degisken): self._kaydirici_degerini_guncelle(hedef, anahtar, deger),
+        )
+        kaydirici.grid(row=satir + 1, column=0, sticky="ew", pady=(4, 10))
+        kaydirici.set(degisken.get())
+
+    def _kaydirici_degerini_guncelle(self, degisken, anahtar: str, deger: float) -> None:
+        degisken.set(float(deger))
+        etiket = self.kaydirici_etiketleri.get(anahtar)
+        if etiket is not None:
+            etiket.configure(text=self._kaydirici_degeri_bicimlendir(deger))
+
+    def _kaydirici_degeri_bicimlendir(self, deger: float) -> str:
+        if abs(deger - round(deger)) < 0.01:
+            return str(int(round(deger)))
+        return f"{deger:.2f}"
 
     def _boyutu_esitle(self, kaynak: str) -> None:
         if self.boyut_guncelleniyor or not self.orani_koru_var.get():
@@ -291,7 +385,7 @@ class FotografSekmesi(SekmeDuzeni):
         self.kirp_genislik_var.set(str(min(400, gorsel.width))); self.kirp_yukseklik_var.set(str(min(400, gorsel.height)))
         self.kirp_orani_var.set("Serbest Oran")
         self.sosyal_medya_var.set(sosyal_medya_oran_adlari()[0])
-        self.sosyal_medya_modu_var.set("Otomatik Kırp")
+        self.sosyal_medya_modu_var.set("Kırpmadan Sığdır")
         self.sosyal_medya_cikti_var.set(GENEL_HAZIR_CIKTILAR[0])
         self.parlaklik_var.set(1.0); self.kontrast_var.set(1.0); self.doygunluk_var.set(1.0); self.keskinlik_var.set(1.0); self.ton_var.set(1.0); self.netlik_var.set(1.2); self.filtre_var.set("Orijinal")
 
@@ -606,7 +700,7 @@ class FotografSekmesi(SekmeDuzeni):
         if self.sosyal_medya_modu_var.get() == "Kırpmadan Sığdır":
             self._durum_yaz(f"{self.sosyal_medya_var.get()} için merkezleme hazırlandı. Uygulandığında arka plan dolgusu eklenecek.")
         else:
-            self._durum_yaz(f"{self.sosyal_medya_var.get()} için otomatik kırpma alanı önizlemeye yerleştirildi.")
+            self._durum_yaz(f"{self.sosyal_medya_var.get()} için ortadan kırpma alanı önizlemeye yerleştirildi.")
 
     def sosyal_medya_cikti_boyutunu_uygula(self) -> None:
         if not self._gorsel_var_mi(): return
@@ -624,7 +718,7 @@ class FotografSekmesi(SekmeDuzeni):
         if self.sosyal_medya_modu_var.get() == "Kırpmadan Sığdır":
             self._islem_calistir(lambda: self.fotograf_servisi.kirpmadan_orana_sigdir(oran_x, oran_y), f"{self.sosyal_medya_var.get()} oranı kırpmadan uygulandı.")
         else:
-            self._islem_calistir(lambda: self.fotograf_servisi.orana_gore_ortadan_kirp(oran_x, oran_y), f"{self.sosyal_medya_var.get()} için otomatik kırpma uygulandı.")
+            self._islem_calistir(lambda: self.fotograf_servisi.orana_gore_ortadan_kirp(oran_x, oran_y), f"{self.sosyal_medya_var.get()} için ortadan kırpma uygulandı.")
 
     def _merkezden_oran_hesapla(self, oran_x: int, oran_y: int) -> tuple[int, int, int, int]:
         gorsel = self.fotograf_servisi.calisma_gorseli

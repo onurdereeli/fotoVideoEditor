@@ -5,9 +5,11 @@ import threading
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from PIL import ImageTk
+import customtkinter as ctk
+from PIL import Image, ImageTk
 
 from app.services.video_servisi import DESTEKLENEN_VIDEO_DOSYALARI, VideoServisi
+from app.ui import tema
 from app.ui.bilesenler import buton
 from app.ui.timeline_widget import TimelineWidget
 from app.ui.video_player import VideoPlayer
@@ -64,6 +66,10 @@ class VideoSekmesi(SekmeDuzeni):
         self.yukseklik_var = tk.StringVar(value="")
         self.fade_in_var = tk.StringVar(value="0")
         self.fade_out_var = tk.StringVar(value="0")
+        self.gif_baslangic_var = tk.StringVar(value="0")
+        self.gif_sure_var = tk.StringVar(value="3")
+        self.gif_fps_var = tk.StringVar(value="10")
+        self.gif_genislik_var = tk.StringVar(value="480")
         self.hiz_var = tk.StringVar(value="1x")
         self.hiz_metin = tk.StringVar(value="1x")
         self.rotate_var = tk.StringVar(value="0\N{DEGREE SIGN}")
@@ -88,13 +94,26 @@ class VideoSekmesi(SekmeDuzeni):
         self._bekleyen_efekt_durumu: dict[str, float | bool] | None = None
         self._efekt_guncelleniyor = False
         self.efekt_onizleme_gorseli = None
+        self.ana_onizleme_gorseli = None
+        self._son_islenmis_kare = None
         self.selected_effects: list[str] = []
         self.style_effect_vars: dict[str, tk.BooleanVar] = {}
         self.style_effect_checkbuttons: list[ttk.Checkbutton] = []
+        self._uygulanan_grup_durumlari: dict[str, object] = {}
+        self.trim_durum_var = tk.StringVar(value="")
+        self.boyut_durum_var = tk.StringVar(value="")
+        self.hiz_durum_var = tk.StringVar(value="")
+        self.donusum_durum_var = tk.StringVar(value="")
+        self.ses_durum_var = tk.StringVar(value="")
+        self.efekt_durum_var = tk.StringVar(value="")
+        self.stil_durum_var = tk.StringVar(value="")
+        self.efekt_ozet_var = tk.StringVar(value="Varsayılan görünüm")
+        self.stil_ozet_var = tk.StringVar(value="Ek stil efekti yok")
 
         self._icerik_kur()
         self._video_playeri_kur()
         self._timeline_kur()
+        self._video_odakli_duzeni_uygula()
         self._trim_izleyicileri_bagla()
         self._fade_izleyicileri_bagla()
         self._donusum_izleyicileri_bagla()
@@ -115,9 +134,9 @@ class VideoSekmesi(SekmeDuzeni):
             wraplength=240,
             justify="left",
         ).grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        self.video_ac_butonu = buton(dosya_kutu, "Video Aç", self.video_ac)
+        self.video_ac_butonu = buton(dosya_kutu, "Video Aç", self.video_ac, varyant="primary")
         self.video_ac_butonu.grid(row=1, column=0, sticky="ew", pady=(0, 8))
-        self.disa_aktar_butonu = buton(dosya_kutu, "Dışa Aktar", self.disa_aktar)
+        self.disa_aktar_butonu = buton(dosya_kutu, "Dışa Aktar", self.disa_aktar, varyant="primary")
         self.disa_aktar_butonu.grid(row=2, column=0, sticky="ew")
 
         export_kutu = ttk.LabelFrame(self.arac_paneli, text="Export Seçenekleri", style="Panel.TLabelframe")
@@ -178,8 +197,8 @@ class VideoSekmesi(SekmeDuzeni):
         )
         self.hiz_combobox.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
         self.hiz_combobox.bind("<<ComboboxSelected>>", self._hiz_degisti)
-        self.hiz_sifirla_butonu = buton(hiz_kutu, "Hızı Sıfırla", self._hizi_sifirla)
-        self.hiz_sifirla_butonu.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.hiz_sifirla_butonu = buton(hiz_kutu, "Varsayılan Hız", self._hizi_sifirla)
+        self.hiz_sifirla_butonu.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(2, 0))
 
         oran_kutu = ttk.LabelFrame(self.arac_paneli, text="Sosyal Medya Oranları", style="Panel.TLabelframe")
         oran_kutu.grid(row=6, column=0, sticky="ew", pady=(0, 12))
@@ -236,7 +255,7 @@ class VideoSekmesi(SekmeDuzeni):
             style="Switch.TCheckbutton",
         )
         self.flip_vertical_checkbox.grid(row=2, column=1, sticky="w")
-        self.donusum_sifirla_butonu = buton(donusum_kutu, "Transformları Sıfırla", self._donusumleri_sifirla)
+        self.donusum_sifirla_butonu = buton(donusum_kutu, "Dönüşümü Sıfırla", self._donusumleri_sifirla)
         self.donusum_sifirla_butonu.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(8, 0))
 
         ses_kutu = ttk.LabelFrame(self.arac_paneli, text="Ses Ayarı", style="Panel.TLabelframe")
@@ -246,21 +265,37 @@ class VideoSekmesi(SekmeDuzeni):
         ttk.Label(ses_kutu, textvariable=self.ses_seviyesi_metin, style="Genel.TLabel").grid(
             row=0, column=1, sticky="e"
         )
-        self.ses_seviyesi_slider = ttk.Scale(
+        self.ses_seviyesi_slider = self._kaydirici_olustur(
             ses_kutu,
-            from_=0,
-            to=200,
-            orient="horizontal",
-            command=self._ses_seviyesi_degisti,
+            self.ses_seviyesi_var,
+            0,
+            200,
+            1,
+            self._ses_seviyesi_degisti,
+            1,
         )
-        self.ses_seviyesi_slider.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(6, 8))
-        self.ses_seviyesi_slider.set(self.ses_seviyesi_var.get())
 
         ttk.Label(ses_kutu, text="Fade In (sn)", style="Genel.TLabel").grid(row=2, column=0, sticky="w")
         ttk.Label(ses_kutu, text="Fade Out (sn)", style="Genel.TLabel").grid(row=2, column=1, sticky="w")
-        self.fade_in_entry = ttk.Entry(ses_kutu, textvariable=self.fade_in_var, style="Karanlik.TEntry", width=10)
+        self.fade_in_entry = ctk.CTkEntry(
+            ses_kutu,
+            textvariable=self.fade_in_var,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
         self.fade_in_entry.grid(row=3, column=0, sticky="ew", padx=(0, 6), pady=(4, 8))
-        self.fade_out_entry = ttk.Entry(ses_kutu, textvariable=self.fade_out_var, style="Karanlik.TEntry", width=10)
+        self.fade_out_entry = ctk.CTkEntry(
+            ses_kutu,
+            textvariable=self.fade_out_var,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
         self.fade_out_entry.grid(row=3, column=1, sticky="ew", pady=(4, 8))
 
         self.ses_checkbox = ttk.Checkbutton(
@@ -269,7 +304,7 @@ class VideoSekmesi(SekmeDuzeni):
             variable=self.sesi_kapat_var,
             style="Switch.TCheckbutton",
         )
-        self.ses_checkbox.grid(row=4, column=0, columnspan=2, sticky="w")
+        self.ses_checkbox.grid(row=4, column=0, columnspan=2, sticky="w", pady=(0, 4))
 
         efekt_kutu = ttk.LabelFrame(self.arac_paneli, text="Görsel Efektler", style="Panel.TLabelframe")
         efekt_kutu.grid(row=9, column=0, sticky="ew", pady=(0, 12))
@@ -278,57 +313,57 @@ class VideoSekmesi(SekmeDuzeni):
         ttk.Label(efekt_kutu, textvariable=self.brightness_metin, style="Genel.TLabel").grid(
             row=0, column=1, sticky="e"
         )
-        self.brightness_slider = ttk.Scale(
+        self.brightness_slider = self._kaydirici_olustur(
             efekt_kutu,
-            from_=-100,
-            to=100,
-            orient="horizontal",
-            command=self._brightness_degisti,
+            self.brightness_var,
+            -100,
+            100,
+            1,
+            self._brightness_degisti,
+            3,
         )
-        self.brightness_slider.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
-        self.brightness_slider.set(self.brightness_var.get())
 
         ttk.Label(efekt_kutu, text="Contrast", style="Genel.TLabel").grid(row=2, column=0, sticky="w")
         ttk.Label(efekt_kutu, textvariable=self.contrast_metin, style="Genel.TLabel").grid(
             row=2, column=1, sticky="e"
         )
-        self.contrast_slider = ttk.Scale(
+        self.contrast_slider = self._kaydirici_olustur(
             efekt_kutu,
-            from_=-100,
-            to=100,
-            orient="horizontal",
-            command=self._contrast_degisti,
+            self.contrast_var,
+            -100,
+            100,
+            1,
+            self._contrast_degisti,
+            3,
         )
-        self.contrast_slider.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 8))
-        self.contrast_slider.set(self.contrast_var.get())
 
         ttk.Label(efekt_kutu, text="Saturation", style="Genel.TLabel").grid(row=4, column=0, sticky="w")
         ttk.Label(efekt_kutu, textvariable=self.saturation_metin, style="Genel.TLabel").grid(
             row=4, column=1, sticky="e"
         )
-        self.saturation_slider = ttk.Scale(
+        self.saturation_slider = self._kaydirici_olustur(
             efekt_kutu,
-            from_=0,
-            to=200,
-            orient="horizontal",
-            command=self._saturation_degisti,
+            self.saturation_var,
+            0,
+            200,
+            1,
+            self._saturation_degisti,
+            5,
         )
-        self.saturation_slider.grid(row=5, column=0, columnspan=2, sticky="ew", pady=(4, 8))
-        self.saturation_slider.set(self.saturation_var.get())
 
         ttk.Label(efekt_kutu, text="Gamma", style="Genel.TLabel").grid(row=6, column=0, sticky="w")
         ttk.Label(efekt_kutu, textvariable=self.gamma_metin, style="Genel.TLabel").grid(
             row=6, column=1, sticky="e"
         )
-        self.gamma_slider = ttk.Scale(
+        self.gamma_slider = self._kaydirici_olustur(
             efekt_kutu,
-            from_=0.1,
-            to=3.0,
-            orient="horizontal",
-            command=self._gamma_degisti,
+            self.gamma_var,
+            0.1,
+            3.0,
+            0.01,
+            self._gamma_degisti,
+            7,
         )
-        self.gamma_slider.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(4, 8))
-        self.gamma_slider.set(self.gamma_var.get())
 
         self.blackwhite_checkbox = ttk.Checkbutton(
             efekt_kutu,
@@ -340,19 +375,25 @@ class VideoSekmesi(SekmeDuzeni):
         self.blackwhite_checkbox.grid(row=8, column=0, columnspan=2, sticky="w")
         self.blackwhite_checkbox.bind("<Button-1>", self._efekt_gecmisini_hazirla, add="+")
 
-        self.efekt_geri_al_butonu = buton(efekt_kutu, "Geri Al", self._efektleri_geri_al)
-        self.efekt_geri_al_butonu.grid(row=9, column=0, sticky="ew", padx=(0, 6), pady=(10, 0))
-        self.efekt_sifirla_butonu = buton(efekt_kutu, "Efektleri Sıfırla", self._efektleri_sifirla)
-        self.efekt_sifirla_butonu.grid(row=9, column=1, sticky="ew", pady=(10, 0))
+        ctk.CTkLabel(
+            efekt_kutu,
+            textvariable=self.efekt_ozet_var,
+            text_color=tema.SOLUK_METIN,
+            font=("Segoe UI", 11),
+        ).grid(row=9, column=0, columnspan=2, sticky="w", pady=(6, 8))
+        self.efekt_uygula_butonu = buton(efekt_kutu, "Uygula", self._efekt_ayarlari_uygula, varyant="primary")
+        self.efekt_uygula_butonu.grid(row=10, column=0, sticky="ew", padx=(0, 6), pady=(0, 10))
+        self.efekt_sifirla_butonu = buton(efekt_kutu, "Sıfırla", self._efektleri_sifirla)
+        self.efekt_sifirla_butonu.grid(row=10, column=1, sticky="ew", pady=(0, 10))
 
-        self.efekt_onizleme_kutu = ttk.LabelFrame(efekt_kutu, text="Canlı Efekt Önizleme", style="Panel.TLabelframe")
-        self.efekt_onizleme_kutu.grid(row=10, column=0, columnspan=2, sticky="ew", pady=(12, 0))
+        self.efekt_onizleme_kutu = ttk.LabelFrame(efekt_kutu, text="Efekt Önizleme", style="Panel.TLabelframe")
+        self.efekt_onizleme_kutu.grid(row=11, column=0, columnspan=2, sticky="ew", pady=(8, 0))
         self.efekt_onizleme_kutu.columnconfigure(0, weight=1)
         self.efekt_onizleme_resim = ttk.Label(self.efekt_onizleme_kutu, text="Video açıldığında burada görünür", anchor="center", style="Genel.TLabel")
         self.efekt_onizleme_resim.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 6))
         ttk.Label(
             self.efekt_onizleme_kutu,
-            text="Efektler export öncesi bu kare üzerinde önizlenir.",
+            text="Renk ve stil ayarları bu kare üzerinde önizlenir.",
             style="Aciklama.TLabel",
             wraplength=220,
             justify="left",
@@ -390,52 +431,116 @@ class VideoSekmesi(SekmeDuzeni):
             )
             self.style_effect_checkbuttons.append(checkbox)
 
-        self.reset_effects_butonu = buton(stil_kutu, "Reset Effects", self._stil_efektlerini_sifirla)
-        self.reset_effects_butonu.grid(row=6, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        ctk.CTkLabel(
+            stil_kutu,
+            textvariable=self.stil_ozet_var,
+            text_color=tema.SOLUK_METIN,
+            font=("Segoe UI", 11),
+        ).grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 8))
+        self.stil_uygula_butonu = buton(stil_kutu, "Uygula", self._stil_ayarlari_uygula, varyant="primary")
+        self.stil_uygula_butonu.grid(row=7, column=0, sticky="ew", padx=(0, 6))
+        self.reset_effects_butonu = buton(stil_kutu, "Sıfırla", self._stil_efektlerini_sifirla)
+        self.reset_effects_butonu.grid(row=7, column=1, sticky="ew")
 
         metin_kutu = ttk.LabelFrame(self.arac_paneli, text="Metin Ekle", style="Panel.TLabelframe")
         metin_kutu.grid(row=11, column=0, sticky="ew", pady=(0, 12))
-        metin_kutu.columnconfigure((0, 1), weight=1)
+        metin_kutu.columnconfigure(0, weight=1, uniform="metin_form")
+        metin_kutu.columnconfigure(1, weight=1, uniform="metin_form")
         ttk.Label(metin_kutu, text="Metin İçeriği", style="Genel.TLabel").grid(
-            row=0, column=0, columnspan=2, sticky="w"
+            row=0, column=0, columnspan=2, sticky="w", pady=(0, 4)
         )
-        self.metin_entry = ttk.Entry(metin_kutu, textvariable=self.metin_var, style="Karanlik.TEntry")
-        self.metin_entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        self.metin_entry = ctk.CTkEntry(
+            metin_kutu,
+            textvariable=self.metin_var,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
+        self.metin_entry.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 10))
         self.metin_font_entry = self._alan_olustur(metin_kutu, "Font Boyutu", self.metin_font_boyutu_var, 2, 0)
-        ttk.Label(metin_kutu, text="Renk", style="Genel.TLabel").grid(row=2, column=1, sticky="w", pady=(0, 4))
+        ttk.Label(metin_kutu, text="Renk", style="Genel.TLabel").grid(
+            row=2, column=1, sticky="w", padx=(6, 0), pady=(0, 4)
+        )
         self.metin_renk_combobox = ttk.Combobox(
             metin_kutu,
             textvariable=self.metin_renk_var,
             state="readonly",
             values=["Beyaz", "Siyah", "Sarı", "Kırmızı", "Mavi"],
+            style="Karanlik.TCombobox",
         )
-        self.metin_renk_combobox.grid(row=3, column=1, sticky="ew", pady=(0, 6))
+        self.metin_renk_combobox.grid(row=3, column=1, sticky="ew", padx=(6, 0), pady=(0, 10))
         ttk.Label(metin_kutu, text="Konum", style="Genel.TLabel").grid(row=4, column=0, sticky="w", pady=(0, 4))
         self.metin_konum_combobox = ttk.Combobox(
             metin_kutu,
             textvariable=self.metin_konum_var,
             state="readonly",
             values=["Üst", "Alt", "Merkez"],
+            style="Karanlik.TCombobox",
         )
-        self.metin_konum_combobox.grid(row=5, column=0, sticky="ew", padx=(0, 6), pady=(0, 6))
+        self.metin_konum_combobox.grid(row=5, column=0, sticky="ew", padx=(0, 6), pady=(0, 10))
         self.metin_baslangic_entry = self._alan_olustur(
             metin_kutu, "Başlangıç Zamanı (sn)", self.metin_baslangic_var, 4, 1
         )
-        self.metin_bitis_entry = self._alan_olustur(
-            metin_kutu, "Bitiş Zamanı (sn)", self.metin_bitis_var, 6, 0
+        ttk.Label(metin_kutu, text="Bitiş Zamanı (sn)", style="Genel.TLabel").grid(
+            row=6, column=0, columnspan=2, sticky="w", pady=(2, 4)
         )
+        self.metin_bitis_entry = ctk.CTkEntry(
+            metin_kutu,
+            textvariable=self.metin_bitis_var,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
+        self.metin_bitis_entry.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(0, 12))
         self.metin_sifirla_butonu = buton(metin_kutu, "Metni Sıfırla", self._metni_sifirla)
-        self.metin_sifirla_butonu.grid(row=7, column=0, columnspan=2, sticky="ew", pady=(6, 0))
+        self.metin_sifirla_butonu.grid(row=8, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         ttk.Label(
             metin_kutu,
             text="Yazı canlı önizleme kutusunda hemen gösterilir.",
             style="Aciklama.TLabel",
             wraplength=220,
             justify="left",
-        ).grid(row=8, column=0, columnspan=2, sticky="w", pady=(8, 0))
+        ).grid(row=9, column=0, columnspan=2, sticky="w", pady=(2, 0))
+
+        gif_kutu = ttk.LabelFrame(self.arac_paneli, text="GIF Export", style="Panel.TLabelframe")
+        gif_kutu.grid(row=12, column=0, sticky="ew", pady=(0, 12))
+        gif_kutu.columnconfigure((0, 1), weight=1)
+        ttk.Label(
+            gif_kutu,
+            text="Kısa bölümleri GIF olarak dışa aktarın. 10 saniye üstü için uyarı verilir.",
+            style="Aciklama.TLabel",
+            wraplength=220,
+            justify="left",
+        ).grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
+        self.gif_baslangic_entry = self._alan_olustur(gif_kutu, "Başlangıç (sn)", self.gif_baslangic_var, 1, 0)
+        self.gif_sure_entry = self._alan_olustur(gif_kutu, "Süre (sn)", self.gif_sure_var, 1, 1)
+        ttk.Label(gif_kutu, text="FPS", style="Genel.TLabel").grid(row=3, column=0, sticky="w", pady=(0, 4))
+        self.gif_fps_combobox = ttk.Combobox(
+            gif_kutu,
+            textvariable=self.gif_fps_var,
+            state="readonly",
+            values=["8", "10", "12", "15"],
+            style="Karanlik.TCombobox",
+        )
+        self.gif_fps_combobox.grid(row=4, column=0, sticky="ew", padx=(0, 6), pady=(0, 8))
+        ttk.Label(gif_kutu, text="Genişlik", style="Genel.TLabel").grid(row=3, column=1, sticky="w", pady=(0, 4))
+        self.gif_genislik_combobox = ttk.Combobox(
+            gif_kutu,
+            textvariable=self.gif_genislik_var,
+            state="readonly",
+            values=["320", "480", "720"],
+            style="Karanlik.TCombobox",
+        )
+        self.gif_genislik_combobox.grid(row=4, column=1, sticky="ew", pady=(0, 8))
+        self.gif_disa_aktar_butonu = buton(gif_kutu, "GIF Olarak Kaydet", self.gif_olarak_kaydet, varyant="primary")
+        self.gif_disa_aktar_butonu.grid(row=5, column=0, columnspan=2, sticky="ew")
 
         bilgi_kutu = ttk.LabelFrame(self.arac_paneli, text="Video Bilgisi", style="Panel.TLabelframe")
-        bilgi_kutu.grid(row=12, column=0, sticky="ew")
+        bilgi_kutu.grid(row=13, column=0, sticky="ew")
         bilgi_kutu.columnconfigure(0, weight=1)
         ttk.Label(bilgi_kutu, textvariable=self.dosya_metin, style="Genel.TLabel", wraplength=220).grid(
             row=0, column=0, sticky="w", pady=(0, 4)
@@ -478,8 +583,9 @@ class VideoSekmesi(SekmeDuzeni):
             self.saturation_slider,
             self.gamma_slider,
             self.blackwhite_checkbox,
-            self.efekt_geri_al_butonu,
+            self.efekt_uygula_butonu,
             self.efekt_sifirla_butonu,
+            self.stil_uygula_butonu,
             self.reset_effects_butonu,
             self.metin_entry,
             self.metin_font_entry,
@@ -488,6 +594,11 @@ class VideoSekmesi(SekmeDuzeni):
             self.metin_baslangic_entry,
             self.metin_bitis_entry,
             self.metin_sifirla_butonu,
+            self.gif_baslangic_entry,
+            self.gif_sure_entry,
+            self.gif_fps_combobox,
+            self.gif_genislik_combobox,
+            self.gif_disa_aktar_butonu,
             *self.style_effect_checkbuttons,
         ]
 
@@ -496,46 +607,51 @@ class VideoSekmesi(SekmeDuzeni):
             self.onizleme_tugla,
             on_status_change=self._video_player_durumu_guncelle,
         )
+        self.video_player.configure(padding=6)
+        self.video_player.render_host.configure(height=440)
         self.video_player.grid(row=0, column=0, sticky="nsew")
         self.video_player.grid_remove()
-        self.efekt_onizleme_etiketi = tk.Label(
-            self.video_player.render_host,
-            bg="#000000",
-            bd=0,
-            highlightthickness=0,
-        )
-        self.efekt_onizleme_etiketi.place_forget()
+        self.video_player.preview_section.bind("<Configure>", self._ana_onizleme_boyutu_degisti, add="+")
 
     def _timeline_kur(self) -> None:
         self.onizleme_paneli.rowconfigure(2, weight=0)
 
         self.timeline_kontrol_alani = ttk.Frame(self.onizleme_paneli, style="Panel.TFrame")
-        self.timeline_kontrol_alani.grid(row=2, column=0, sticky="ew", pady=(12, 6))
+        self.timeline_kontrol_alani.grid(row=2, column=0, sticky="ew", padx=4, pady=(6, 4))
         self.timeline_kontrol_alani.columnconfigure(3, weight=1)
 
-        self.split_butonu = buton(self.timeline_kontrol_alani, "Split at Playhead", self._clip_bol)
+        self.split_butonu = buton(self.timeline_kontrol_alani, "Böl", self._clip_bol)
         self.split_butonu.grid(row=0, column=0, sticky="w", padx=(0, 8))
 
         self.clip_sil_butonu = buton(
             self.timeline_kontrol_alani,
-            "Delete Selected Clip",
+            "Seçileni Sil",
             self._secili_clipi_sil,
         )
         self.clip_sil_butonu.grid(row=0, column=1, sticky="w", padx=(0, 8))
 
         self.timeline_sifirla_butonu = buton(
             self.timeline_kontrol_alani,
-            "Reset Timeline",
+            "Sıfırla",
             self._timeline_sifirla,
         )
         self.timeline_sifirla_butonu.grid(row=0, column=2, sticky="w")
 
         self.timeline = TimelineWidget(
             self.onizleme_paneli,
+            height=90,
             on_trim_changed=self._timeline_trim_guncelle,
             thumbnail_provider=self.video_servisi.onizleme_karesi_al,
         )
-        self.timeline.grid(row=3, column=0, sticky="ew", pady=(0, 0))
+        self.timeline.grid(row=3, column=0, sticky="ew", padx=4, pady=(0, 4))
+
+    def _video_odakli_duzeni_uygula(self) -> None:
+        self.columnconfigure(0, weight=0, minsize=232)
+        self.columnconfigure(1, weight=7)
+        self.arac_kapsayici.configure(width=236)
+        self.arac_kapsayici.grid_configure(padx=(0, 6))
+        self.onizleme_paneli.rowconfigure(1, weight=4, minsize=440)
+        self.onizleme_tugla.grid_configure(padx=4, pady=(0, 6))
 
     def _trim_izleyicileri_bagla(self) -> None:
         self.baslangic_var.trace_add("write", self._trim_girdileri_degisti)
@@ -813,6 +929,7 @@ class VideoSekmesi(SekmeDuzeni):
         self._efekt_gecmisi.append(dict(mevcut))
         self._efekt_gecmisi = self._efekt_gecmisi[-30:]
         self._efektleri_uygula(varsayilan)
+        self.efekt_durum_var.set("Efektler sıfırlandı")
         self.durum_guncelle("Görsel efektler sıfırlandı.")
 
     def _stil_efektlerini_guncelle(self) -> None:
@@ -826,15 +943,38 @@ class VideoSekmesi(SekmeDuzeni):
             effect_var.set(False)
         self.selected_effects = []
         self._efekt_onizlemesini_guncelle()
+        self.stil_durum_var.set("Stil efektleri sıfırlandı")
         self.durum_guncelle("Stil efektleri sıfırlandı.")
+
+    def _efekt_ozetini_uret(self) -> str:
+        if self._efektler_varsayilan_mi():
+            return "Varsayılan görünüm"
+        ozetler: list[str] = []
+        if self.brightness_var.get() != 0:
+            ozetler.append(f"Parlaklık {self.brightness_var.get():+d}")
+        if self.contrast_var.get() != 0:
+            ozetler.append(f"Kontrast {self.contrast_var.get():+d}")
+        if self.saturation_var.get() != 100:
+            ozetler.append(f"Doygunluk {self.saturation_var.get()}%")
+        if abs(self.gamma_var.get() - 1.0) > 0.001:
+            ozetler.append(f"Gamma {self.gamma_var.get():.2f}")
+        if self.blackwhite_var.get():
+            ozetler.append("Siyah-Beyaz")
+        return " • ".join(ozetler[:3]) if ozetler else "Varsayılan görünüm"
+
+    def _stil_ozetini_uret(self) -> str:
+        if not self.selected_effects:
+            return "Ek stil efekti yok"
+        etiketler = [label for key, label in self.STYLE_EFFECT_OPTIONS if key in self.selected_effects]
+        return " • ".join(etiketler[:3])
 
     def _efekt_onizlemesini_guncelle(self) -> None:
         if not hasattr(self, "efekt_onizleme_resim"):
             return
-        if hasattr(self, "efekt_onizleme_etiketi"):
-            self.efekt_onizleme_etiketi.place_forget()
         if not self.video_servisi.video_var_mi():
             self.efekt_onizleme_resim.configure(image="", text="Video açıldığında burada görünür")
+            self.efekt_ozet_var.set("Varsayılan görünüm")
+            self.stil_ozet_var.set("Ek stil efekti yok")
             return
 
         try:
@@ -854,9 +994,90 @@ class VideoSekmesi(SekmeDuzeni):
             self.efekt_onizleme_resim.configure(image="", text="Önizleme alınamadı")
             return
 
-        gorsel.thumbnail((220, 124))
-        self.efekt_onizleme_gorseli = ImageTk.PhotoImage(gorsel)
+        kucuk_onizleme = gorsel.copy()
+        kucuk_onizleme.thumbnail((220, 124))
+        self.efekt_onizleme_gorseli = ImageTk.PhotoImage(kucuk_onizleme)
         self.efekt_onizleme_resim.configure(image=self.efekt_onizleme_gorseli, text="")
+        self.efekt_ozet_var.set(self._efekt_ozetini_uret())
+        self.stil_ozet_var.set(self._stil_ozetini_uret())
+        self._ana_onizleme_paused_guncelle()
+
+    def _ana_onizleme_overlay_gizle(self) -> None:
+        if hasattr(self, "video_player"):
+            self.video_player.hide_processed_preview()
+
+    def _ana_onizleme_boyutu_degisti(self, _event=None) -> None:
+        if self._buyuk_islenmis_onizleme_gosterilmeli_mi():
+            self.after_idle(self._ana_onizleme_islenmis_kare_goster)
+
+    def _buyuk_islenmis_onizleme_gosterilmeli_mi(self) -> bool:
+        if not hasattr(self, "video_player") or not self.video_servisi.video_var_mi():
+            return False
+        durum = self.video_player.controller.state
+        return durum.is_loaded and not durum.is_playing
+
+    def _ana_onizleme_paused_guncelle(self) -> None:
+        if self._buyuk_islenmis_onizleme_gosterilmeli_mi():
+            self.after_idle(self._ana_onizleme_islenmis_kare_goster)
+        else:
+            self._ana_onizleme_overlay_gizle()
+
+    def _ana_onizleme_islenmis_kare_goster(self) -> None:
+        if not self._buyuk_islenmis_onizleme_gosterilmeli_mi():
+            self._ana_onizleme_overlay_gizle()
+            return
+
+        try:
+            zaman = self.video_player.controller.state.current_time if hasattr(self, "video_player") else 0.0
+            rotate_degrees, flip_horizontal, flip_vertical, aspect_ratio = self._donusum_ayarlarini_al()
+            kaynak = self.video_servisi.onizleme_karesi_al(
+                zaman,
+                rotate_degrees=rotate_degrees,
+                flip_horizontal=flip_horizontal,
+                flip_vertical=flip_vertical,
+                aspect_ratio=aspect_ratio,
+                **self._efekt_ayarlarini_getir(),
+                style_effects=self.selected_effects,
+                **self._metin_katmani_verisini_al(strict=False),
+            )
+        except Exception:
+            kaynak = None
+
+        self._son_islenmis_kare = kaynak
+        if kaynak is None:
+            self._ana_onizleme_overlay_gizle()
+            return
+
+        hedef_genislik = max(
+            self.video_player.preview_section.winfo_width(),
+            self.video_player.render_host.winfo_width(),
+            1,
+        )
+        hedef_yukseklik = max(
+            self.video_player.preview_section.winfo_height(),
+            self.video_player.render_host.winfo_height(),
+            1,
+        )
+        if hedef_genislik <= 1 or hedef_yukseklik <= 1:
+            self.after(50, self._ana_onizleme_islenmis_kare_goster)
+            return
+
+        gorsel = kaynak.convert("RGB")
+        oran = min(
+            hedef_genislik / max(gorsel.width, 1),
+            hedef_yukseklik / max(gorsel.height, 1),
+        )
+        yeni_genislik = max(1, int(round(gorsel.width * oran)))
+        yeni_yukseklik = max(1, int(round(gorsel.height * oran)))
+        yeniden_boyutlandirilmis = gorsel.resize((yeni_genislik, yeni_yukseklik), Image.Resampling.LANCZOS)
+        tuval = Image.new("RGB", (hedef_genislik, hedef_yukseklik), "#000000")
+        konum = (
+            (hedef_genislik - yeni_genislik) // 2,
+            (hedef_yukseklik - yeni_yukseklik) // 2,
+        )
+        tuval.paste(yeniden_boyutlandirilmis, konum)
+        self.ana_onizleme_gorseli = ImageTk.PhotoImage(tuval)
+        self.video_player.show_processed_preview(self.ana_onizleme_gorseli)
 
     def _fade_degerlerini_al(self, *, strict: bool) -> tuple[float, float]:
         return (
@@ -1032,6 +1253,7 @@ class VideoSekmesi(SekmeDuzeni):
 
     def _goster_statik_onizleme(self) -> None:
         if hasattr(self, "video_player"):
+            self.video_player.hide_processed_preview()
             self.video_player.grid_remove()
         self.onizleme_tuvali.grid(row=0, column=0, sticky="nsew")
         self.onizleme_y_kaydirma.grid(row=0, column=1, sticky="ns")
@@ -1085,18 +1307,189 @@ class VideoSekmesi(SekmeDuzeni):
             self.timeline.update_scrubber(self.video_player.controller.state.current_time)
             self._uygula_onizleme_ses_zarfi()
             self._efekt_onizlemesini_guncelle()
+            self._ana_onizleme_paused_guncelle()
         if self.video_servisi.video_var_mi():
             self.durum_guncelle(mesaj)
 
     def _alan_olustur(
         self, parent: ttk.LabelFrame, etiket: str, degisken: tk.StringVar, satir: int, sutun: int
-    ) -> ttk.Entry:
+    ) -> ctk.CTkEntry:
         ttk.Label(parent, text=etiket, style="Genel.TLabel").grid(
             row=satir, column=sutun, sticky="w", padx=(0, 6), pady=(0, 4)
         )
-        giris = ttk.Entry(parent, textvariable=degisken, style="Karanlik.TEntry", width=10)
+        giris = ctk.CTkEntry(
+            parent,
+            textvariable=degisken,
+            fg_color=tema.ONIZLEME_ZEMIN,
+            text_color=tema.METIN_RENGI,
+            border_color=tema.CERCEVE,
+            corner_radius=9,
+            height=34,
+        )
         giris.grid(row=satir + 1, column=sutun, sticky="ew", padx=(0, 6 if sutun == 0 else 0), pady=(0, 6))
         return giris
+
+    def _kaydirici_olustur(
+        self,
+        parent,
+        degisken,
+        baslangic: float,
+        bitis: float,
+        adim: float,
+        komut,
+        satir: int,
+    ) -> ctk.CTkSlider:
+        steps = max(1, int(round((bitis - baslangic) / adim)))
+        kaydirici = ctk.CTkSlider(
+            parent,
+            from_=baslangic,
+            to=bitis,
+            number_of_steps=steps,
+            progress_color=tema.VURGU_MOR,
+            button_color=tema.VURGU_MOR_AKTIF,
+            button_hover_color=tema.VURGU_MOR,
+            fg_color=tema.SEGMENT_ARKA_PLAN,
+            command=lambda deger, hedef=komut: self._kaydirici_degeri_degisti(hedef, deger),
+        )
+        kaydirici.grid(row=satir, column=0, columnspan=2, sticky="ew", pady=(4, 8))
+        kaydirici.set(degisken.get())
+        return kaydirici
+
+    def _kaydirici_degeri_degisti(self, komut, deger: float) -> None:
+        komut(str(deger))
+
+    def _grup_aksiyonlari_olustur(self, parent, satir: int, uygula_komutu, geri_al_komutu, durum_var):
+        uygula = buton(parent, "Uygula", uygula_komutu, varyant="primary")
+        uygula.grid(row=satir, column=0, sticky="ew", padx=(0, 6), pady=(8, 6))
+        geri_al = buton(parent, "Geri Al", geri_al_komutu)
+        geri_al.grid(row=satir, column=1, sticky="ew", pady=(8, 6))
+        ttk.Label(parent, textvariable=durum_var, style="Aciklama.TLabel").grid(
+            row=satir + 1, column=0, columnspan=2, sticky="w", pady=(0, 2)
+        )
+        return uygula, geri_al
+
+    def _grup_durumu_ayarla(self, anahtar: str, durum_var: tk.StringVar, mesaj: str) -> None:
+        self._uygulanan_grup_durumlari[anahtar] = True
+        durum_var.set(mesaj)
+
+    def _trim_durumunu_al(self) -> dict[str, str]:
+        return {"baslangic": self.baslangic_var.get(), "bitis": self.bitis_var.get()}
+
+    def _trim_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["trim"] = self._trim_durumunu_al()
+        self._trim_girdileri_degisti()
+        self.trim_durum_var.set("Trim ayarı uygulandı")
+
+    def _trim_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get("trim", {"baslangic": "0", "bitis": self.bitis_var.get()})
+        self.baslangic_var.set(durum["baslangic"])
+        self.bitis_var.set(durum["bitis"])
+        self._trim_girdileri_degisti()
+        self.trim_durum_var.set("Trim ayarı geri alındı")
+
+    def _boyut_durumunu_al(self) -> dict[str, str]:
+        return {"genislik": self.genislik_var.get(), "yukseklik": self.yukseklik_var.get()}
+
+    def _boyut_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["boyut"] = self._boyut_durumunu_al()
+        self.boyut_durum_var.set("Boyut ayarı uygulandı")
+
+    def _boyut_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get("boyut", {"genislik": "", "yukseklik": ""})
+        self.genislik_var.set(durum["genislik"])
+        self.yukseklik_var.set(durum["yukseklik"])
+        self.boyut_durum_var.set("Boyut ayarı geri alındı")
+
+    def _hiz_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["hiz"] = self.hiz_var.get()
+        self._hiz_degisti()
+        self.hiz_durum_var.set("Hız ayarı uygulandı")
+
+    def _hiz_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get("hiz", "1x")
+        self.hiz_var.set(str(durum))
+        if hasattr(self, "hiz_combobox"):
+            self.hiz_combobox.set(str(durum))
+        self._hiz_degisti()
+        self.hiz_durum_var.set("Hız ayarı geri alındı")
+
+    def _donusum_durumunu_al(self) -> dict[str, object]:
+        return {
+            "rotate": self.rotate_var.get(),
+            "aspect": self.aspect_ratio_var.get(),
+            "social": self.sosyal_oran_var.get(),
+            "flip_h": self.flip_horizontal_var.get(),
+            "flip_v": self.flip_vertical_var.get(),
+        }
+
+    def _donusum_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["donusum"] = self._donusum_durumunu_al()
+        self._donusum_onizleme_degisti()
+        self.donusum_durum_var.set("Dönüşüm ayarı uygulandı")
+
+    def _donusum_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get(
+            "donusum",
+            {"rotate": "0°", "aspect": "Original", "social": "Orijinal", "flip_h": False, "flip_v": False},
+        )
+        self.rotate_var.set(durum["rotate"])
+        self.aspect_ratio_var.set(durum["aspect"])
+        self.sosyal_oran_var.set(durum["social"])
+        self.flip_horizontal_var.set(bool(durum["flip_h"]))
+        self.flip_vertical_var.set(bool(durum["flip_v"]))
+        self._donusum_onizleme_degisti()
+        self.donusum_durum_var.set("Dönüşüm ayarı geri alındı")
+
+    def _ses_durumunu_al(self) -> dict[str, object]:
+        return {
+            "seviye": self.ses_seviyesi_var.get(),
+            "fade_in": self.fade_in_var.get(),
+            "fade_out": self.fade_out_var.get(),
+            "mute": self.sesi_kapat_var.get(),
+        }
+
+    def _ses_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["ses"] = self._ses_durumunu_al()
+        self._uygula_onizleme_ses_zarfi()
+        self.ses_durum_var.set("Ses ayarı uygulandı")
+
+    def _ses_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get(
+            "ses", {"seviye": 100, "fade_in": "0", "fade_out": "0", "mute": False}
+        )
+        self.ses_seviyesi_var.set(int(durum["seviye"]))
+        self.ses_seviyesi_slider.set(self.ses_seviyesi_var.get())
+        self.ses_seviyesi_metin.set(f"{self.ses_seviyesi_var.get()}%")
+        self.fade_in_var.set(str(durum["fade_in"]))
+        self.fade_out_var.set(str(durum["fade_out"]))
+        self.sesi_kapat_var.set(bool(durum["mute"]))
+        self._uygula_onizleme_ses_zarfi()
+        self.ses_durum_var.set("Ses ayarı geri alındı")
+
+    def _efekt_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["efekt"] = dict(self._efekt_ayarlarini_getir())
+        self._efekt_onizlemesini_guncelle()
+        self.efekt_durum_var.set("Efekt ayarları önizlemeye uygulandı")
+
+    def _efekt_ayarlari_geri_al(self) -> None:
+        durum = self._uygulanan_grup_durumlari.get(
+            "efekt", {"brightness": 0, "contrast": 0, "saturation": 100, "gamma": 1.0, "black_white": False}
+        )
+        self._efektleri_uygula(durum)
+        self.efekt_durum_var.set("Efekt ayarı geri alındı")
+
+    def _stil_ayarlari_uygula(self) -> None:
+        self._uygulanan_grup_durumlari["stil"] = list(self.selected_effects)
+        self._efekt_onizlemesini_guncelle()
+        self.stil_durum_var.set("Stil efektleri önizlemeye uygulandı")
+
+    def _stil_ayarlari_geri_al(self) -> None:
+        secili = self._uygulanan_grup_durumlari.get("stil", [])
+        for effect_key, effect_var in self.style_effect_vars.items():
+            effect_var.set(effect_key in secili)
+        self.selected_effects = list(secili)
+        self._efekt_onizlemesini_guncelle()
+        self.stil_durum_var.set("Stil efekti geri alındı")
 
     def video_ac(self) -> None:
         if self.disa_aktariliyor:
@@ -1154,6 +1547,10 @@ class VideoSekmesi(SekmeDuzeni):
         self.gamma_metin.set("1.0")
         self.preset_var.set(self.PRESET_ORIGINAL)
         self._progress_sifirla()
+        self.gif_baslangic_var.set("0")
+        self.gif_sure_var.set("3")
+        self.gif_fps_var.set("10")
+        self.gif_genislik_var.set("480")
         cozunurluk = str(bilgiler["cozunurluk"]).split(" x ")
         if len(cozunurluk) == 2:
             self.genislik_var.set(cozunurluk[0])
@@ -1170,6 +1567,105 @@ class VideoSekmesi(SekmeDuzeni):
         self._goster_video_player()
         self._efekt_onizlemesini_guncelle()
         self.durum_guncelle("Video açıldı. Trim ve dışa aktarma ayarları hazır.")
+
+    def _gif_ayarlarini_al(self) -> tuple[float, float, int, int]:
+        try:
+            baslangic = float(self.gif_baslangic_var.get().strip() or "0")
+        except ValueError as hata:
+            raise ValueError("GIF başlangıç alanına geçerli sayı girin.") from hata
+        try:
+            sure = float(self.gif_sure_var.get().strip() or "0")
+        except ValueError as hata:
+            raise ValueError("GIF süre alanına geçerli sayı girin.") from hata
+        try:
+            fps = int(self.gif_fps_var.get().strip() or "10")
+        except ValueError as hata:
+            raise ValueError("GIF FPS alanına geçerli tam sayı girin.") from hata
+        try:
+            genislik = int(self.gif_genislik_var.get().strip() or "480")
+        except ValueError as hata:
+            raise ValueError("GIF genişlik alanına geçerli tam sayı girin.") from hata
+
+        if baslangic < 0:
+            raise ValueError("GIF başlangıcı negatif olamaz.")
+        if sure <= 0:
+            raise ValueError("GIF süresi sıfırdan büyük olmalıdır.")
+        if fps not in {8, 10, 12, 15}:
+            raise ValueError("GIF FPS değeri 8, 10, 12 veya 15 olmalıdır.")
+        if genislik not in {320, 480, 720}:
+            raise ValueError("GIF genişliği 320, 480 veya 720 olmalıdır.")
+        return baslangic, sure, fps, genislik
+
+    def gif_olarak_kaydet(self) -> None:
+        if self.disa_aktariliyor:
+            self.durum_guncelle("Zaten devam eden bir dışa aktarma işlemi var.")
+            return
+        if not self.video_servisi.video_var_mi():
+            self._hata_goster("Bu işlemi yapabilmek için önce bir video açmalısınız.")
+            return
+
+        self._sync_timeline_trim_to_inputs()
+        try:
+            baslangic, sure, fps, genislik = self._gif_ayarlarini_al()
+            hiz_katsayisi = self._hiz_katsayisini_al()
+            metin_ayarlari = self._metin_katmani_verisini_al()
+        except ValueError as hata:
+            self._hata_goster(str(hata))
+            return
+
+        if sure > 10 and not messagebox.askyesno(
+            "GIF Süresi Uyarısı",
+            "10 saniyeden uzun GIF dosyaları çok büyük olabilir.\n\nYine de devam etmek istiyor musunuz?",
+        ):
+            self.durum_guncelle("GIF dışa aktarma iptal edildi.")
+            return
+
+        hedef_yol = filedialog.asksaveasfilename(
+            title="GIF Olarak Kaydet",
+            defaultextension=".gif",
+            filetypes=[
+                ("GIF", "*.gif"),
+                ("Tüm Dosyalar", "*.*"),
+            ],
+        )
+        if not hedef_yol:
+            self.durum_guncelle("GIF dışa aktarma iptal edildi.")
+            return
+
+        rotate_degrees, flip_horizontal, flip_vertical, aspect_ratio = self._donusum_ayarlarini_al()
+        bitis = baslangic + sure
+
+        self._kontrolleri_ayarla(False)
+        self.disa_aktariliyor = True
+        self._progress_baslat()
+        self.export_ilerleme_metin.set("GIF export sürüyor...")
+        self.durum_guncelle("GIF dışa aktarma başladı. Lütfen bekleyin.")
+
+        self.export_thread = threading.Thread(
+            target=self._gif_disa_aktar_is_parcasi,
+            args=(
+                hedef_yol,
+                baslangic,
+                bitis,
+                genislik,
+                fps,
+                rotate_degrees,
+                flip_horizontal,
+                flip_vertical,
+                aspect_ratio,
+                hiz_katsayisi,
+                self.brightness_var.get(),
+                self.contrast_var.get(),
+                self.saturation_var.get(),
+                self.gamma_var.get(),
+                self.blackwhite_var.get(),
+                list(self.selected_effects),
+                metin_ayarlari,
+            ),
+            daemon=True,
+        )
+        self.export_thread.start()
+        self.after(200, self._export_sonucunu_kontrol_et)
 
     def disa_aktar(self) -> None:
         if self.disa_aktariliyor:
@@ -1306,6 +1802,52 @@ class VideoSekmesi(SekmeDuzeni):
 
         self.export_kuyrugu.put(("basari", hedef_yol))
 
+    def _gif_disa_aktar_is_parcasi(
+        self,
+        hedef_yol: str,
+        baslangic: float,
+        bitis: float,
+        genislik: int,
+        fps: int,
+        rotate_degrees: int,
+        flip_horizontal: bool,
+        flip_vertical: bool,
+        aspect_ratio: str,
+        speed_factor: float,
+        brightness: int,
+        contrast: int,
+        saturation: int,
+        gamma: float,
+        black_white: bool,
+        style_effects: list[str],
+        metin_ayarlari: dict[str, object],
+    ) -> None:
+        try:
+            self.video_servisi.gif_olarak_disari_aktar(
+                hedef_yol=hedef_yol,
+                baslangic=baslangic,
+                bitis=bitis,
+                genislik=genislik,
+                fps=fps,
+                rotate_degrees=rotate_degrees,
+                flip_horizontal=flip_horizontal,
+                flip_vertical=flip_vertical,
+                aspect_ratio=aspect_ratio,
+                speed_factor=speed_factor,
+                brightness=brightness,
+                contrast=contrast,
+                saturation=saturation,
+                gamma=gamma,
+                black_white=black_white,
+                style_effects=style_effects,
+                **metin_ayarlari,
+            )
+        except Exception as hata:
+            self.export_kuyrugu.put(("gif_hata", str(hata)))
+            return
+
+        self.export_kuyrugu.put(("gif_basari", hedef_yol))
+
     def _export_sonucunu_kontrol_et(self) -> None:
         try:
             durum, icerik = self.export_kuyrugu.get_nowait()
@@ -1317,6 +1859,18 @@ class VideoSekmesi(SekmeDuzeni):
         self.disa_aktariliyor = False
         self._kontrolleri_ayarla(True)
         self.export_thread = None
+
+        if durum == "gif_basari":
+            self._progress_tamamla()
+            self.export_ilerleme_metin.set("GIF export tamamlandı")
+            self.durum_guncelle("GIF başarıyla dışa aktarıldı.")
+            messagebox.showinfo("İşlem Tamamlandı", f"GIF başarıyla dışa aktarıldı.\n\nDosya konumu:\n{icerik}")
+            return
+
+        if durum == "gif_hata":
+            self._progress_sifirla("GIF export başarısız oldu")
+            self._hata_goster(f"GIF dışa aktarma sırasında hata oluştu: {icerik}")
+            return
 
         if durum == "basari":
             self._progress_tamamla()
